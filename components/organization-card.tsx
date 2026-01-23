@@ -366,6 +366,10 @@ export function OrganizationCard({
           phone: selectedContact.phone,
           hubspotId: selectedContact.hubspotId,
           company: company,
+          category: category,
+          daysSinceContact: selectedContact.daysSinceContact,
+          touchesCount: selectedContact.touchesCount || totalTouchesCount,
+          hasDeal: selectedContact.hasDeal || hasDeal,
         } : null}
       />
     </Card>

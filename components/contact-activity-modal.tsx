@@ -21,7 +21,15 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Linkedin,
+  Instagram,
+  MessageSquare,
+  Sparkles,
+  Copy,
+  Check,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react'
+import type { AccountCategory } from '@/lib/db/schema'
 
 interface Activity {
   id: string
@@ -44,6 +52,14 @@ interface LeadInfo {
   lastModified?: string
 }
 
+interface SuggestedAction {
+  actionType: 'email' | 'call' | 'linkedin' | 'instagram' | 'text'
+  reasoning: string
+  subject?: string
+  copy: string
+  callToAction: string
+}
+
 interface ContactActivityModalProps {
   isOpen: boolean
   onClose: () => void
@@ -53,6 +69,10 @@ interface ContactActivityModalProps {
     phone?: string
     hubspotId?: string
     company?: string
+    category?: AccountCategory
+    daysSinceContact?: number
+    touchesCount?: number
+    hasDeal?: boolean
   } | null
 }
 
@@ -65,6 +85,48 @@ export function ContactActivityModal({
   const [leadInfo, setLeadInfo] = useState<LeadInfo | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [suggestedAction, setSuggestedAction] = useState<SuggestedAction | null>(null)
+  const [isLoadingSuggestion, setIsLoadingSuggestion] = useState(false)
+  const [copiedField, setCopiedField] = useState<'subject' | 'copy' | null>(null)
+  const [isSuggestionExpanded, setIsSuggestionExpanded] = useState(true)
+
+  // Fetch suggested action
+  useEffect(() => {
+    const loadSuggestedAction = async () => {
+      if (!contact) return
+
+      setIsLoadingSuggestion(true)
+      setSuggestedAction(null)
+
+      try {
+        const params = new URLSearchParams({
+          category: contact.category || 'fresh',
+          daysSinceContact: String(contact.daysSinceContact || 0),
+          touchesCount: String(contact.touchesCount || 0),
+          hasDeal: String(contact.hasDeal || false),
+          contactName: contact.accountName,
+          company: contact.company || 'your organization',
+          hasEmail: String(!!contact.email),
+          hasPhone: String(!!contact.phone),
+        })
+
+        const res = await fetch(`/api/contacts/${contact.hubspotId || 'unknown'}/suggested-action?${params}`)
+        const data = await res.json()
+
+        if (data.suggestedAction) {
+          setSuggestedAction(data.suggestedAction)
+        }
+      } catch {
+        // Silently fail - suggested action is optional
+      } finally {
+        setIsLoadingSuggestion(false)
+      }
+    }
+
+    if (isOpen && contact) {
+      loadSuggestedAction()
+    }
+  }, [isOpen, contact])
 
   useEffect(() => {
     const loadActivities = async () => {
@@ -95,6 +157,12 @@ export function ContactActivityModal({
       loadActivities()
     }
   }, [isOpen, contact?.hubspotId])
+
+  const copyToClipboard = async (text: string, field: 'subject' | 'copy') => {
+    await navigator.clipboard.writeText(text)
+    setCopiedField(field)
+    setTimeout(() => setCopiedField(null), 2000)
+  }
 
   const fetchActivities = async () => {
     if (!contact?.hubspotId) return
@@ -165,6 +233,51 @@ export function ContactActivityModal({
     }
   }
 
+  const getSuggestedActionIcon = (type: SuggestedAction['actionType']) => {
+    switch (type) {
+      case 'email':
+        return <Mail className="h-5 w-5" />
+      case 'call':
+        return <Phone className="h-5 w-5" />
+      case 'linkedin':
+        return <Linkedin className="h-5 w-5" />
+      case 'instagram':
+        return <Instagram className="h-5 w-5" />
+      case 'text':
+        return <MessageSquare className="h-5 w-5" />
+    }
+  }
+
+  const getSuggestedActionColor = (type: SuggestedAction['actionType']) => {
+    switch (type) {
+      case 'email':
+        return 'bg-blue-500'
+      case 'call':
+        return 'bg-green-500'
+      case 'linkedin':
+        return 'bg-sky-600'
+      case 'instagram':
+        return 'bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400'
+      case 'text':
+        return 'bg-emerald-500'
+    }
+  }
+
+  const getSuggestedActionLabel = (type: SuggestedAction['actionType']) => {
+    switch (type) {
+      case 'email':
+        return 'Send Email'
+      case 'call':
+        return 'Make a Call'
+      case 'linkedin':
+        return 'LinkedIn Message'
+      case 'instagram':
+        return 'Instagram DM'
+      case 'text':
+        return 'Send Text'
+    }
+  }
+
   const stripHtml = (html: string) => {
     const doc = new DOMParser().parseFromString(html, 'text/html')
     return doc.body.textContent || ''
@@ -208,6 +321,157 @@ export function ContactActivityModal({
             )}
           </div>
         </DialogHeader>
+
+        {/* Suggested Next Action */}
+        {(isLoadingSuggestion || suggestedAction) && (
+          <div className="mt-4 border rounded-lg overflow-hidden">
+            <button
+              onClick={() => setIsSuggestionExpanded(!isSuggestionExpanded)}
+              className="w-full flex items-center gap-3 p-4 bg-gradient-to-r from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 border-b border-amber-200 dark:border-amber-800 hover:bg-amber-100/50 dark:hover:bg-amber-900/30 transition-colors"
+            >
+              <div className="flex items-center justify-center w-8 h-8 rounded-full bg-amber-500 text-white">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div className="flex-1 text-left">
+                <h4 className="font-semibold text-amber-800 dark:text-amber-200">
+                  Suggested Next Action
+                </h4>
+                {suggestedAction && (
+                  <p className="text-sm text-amber-700 dark:text-amber-300">
+                    {getSuggestedActionLabel(suggestedAction.actionType)}
+                  </p>
+                )}
+              </div>
+              {isSuggestionExpanded ? (
+                <ChevronUp className="h-5 w-5 text-amber-600" />
+              ) : (
+                <ChevronDown className="h-5 w-5 text-amber-600" />
+              )}
+            </button>
+
+            {isSuggestionExpanded && (
+              <div className="p-4 bg-white dark:bg-background">
+                {isLoadingSuggestion ? (
+                  <div className="flex items-center justify-center py-6">
+                    <RefreshCw className="h-5 w-5 animate-spin text-amber-500" />
+                    <span className="ml-2 text-sm text-muted-foreground">Generating suggestion...</span>
+                  </div>
+                ) : suggestedAction ? (
+                  <div className="space-y-4">
+                    {/* Action type and reasoning */}
+                    <div className="flex items-start gap-3">
+                      <div className={cn('flex items-center justify-center w-10 h-10 rounded-lg text-white', getSuggestedActionColor(suggestedAction.actionType))}>
+                        {getSuggestedActionIcon(suggestedAction.actionType)}
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Badge className={cn('text-white', getSuggestedActionColor(suggestedAction.actionType))}>
+                            {getSuggestedActionLabel(suggestedAction.actionType)}
+                          </Badge>
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          {suggestedAction.reasoning}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Subject line (for email) */}
+                    {suggestedAction.subject && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Subject Line</span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-xs"
+                            onClick={() => copyToClipboard(suggestedAction.subject!, 'subject')}
+                          >
+                            {copiedField === 'subject' ? (
+                              <><Check className="h-3 w-3 mr-1" /> Copied</>
+                            ) : (
+                              <><Copy className="h-3 w-3 mr-1" /> Copy</>
+                            )}
+                          </Button>
+                        </div>
+                        <div className="p-3 bg-muted rounded-lg font-medium text-sm">
+                          {suggestedAction.subject}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Message copy */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                          {suggestedAction.actionType === 'call' ? 'Call Script' : 'Message'}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 px-2 text-xs"
+                          onClick={() => copyToClipboard(suggestedAction.copy, 'copy')}
+                        >
+                          {copiedField === 'copy' ? (
+                            <><Check className="h-3 w-3 mr-1" /> Copied</>
+                          ) : (
+                            <><Copy className="h-3 w-3 mr-1" /> Copy</>
+                          )}
+                        </Button>
+                      </div>
+                      <div className="p-3 bg-muted rounded-lg text-sm whitespace-pre-wrap max-h-48 overflow-y-auto">
+                        {suggestedAction.copy}
+                      </div>
+                    </div>
+
+                    {/* Quick action buttons */}
+                    <div className="flex gap-2 pt-2">
+                      {suggestedAction.actionType === 'email' && contact?.email && (
+                        <Button asChild className="flex-1">
+                          <a href={`mailto:${contact.email}?subject=${encodeURIComponent(suggestedAction.subject || '')}`}>
+                            <Mail className="h-4 w-4 mr-2" />
+                            Compose Email
+                          </a>
+                        </Button>
+                      )}
+                      {suggestedAction.actionType === 'call' && contact?.phone && (
+                        <Button asChild className="flex-1">
+                          <a href={`tel:${contact.phone}`}>
+                            <Phone className="h-4 w-4 mr-2" />
+                            Call Now
+                          </a>
+                        </Button>
+                      )}
+                      {suggestedAction.actionType === 'text' && contact?.phone && (
+                        <Button asChild className="flex-1">
+                          <a href={`sms:${contact.phone}`}>
+                            <MessageSquare className="h-4 w-4 mr-2" />
+                            Send Text
+                          </a>
+                        </Button>
+                      )}
+                      {suggestedAction.actionType === 'linkedin' && (
+                        <Button asChild variant="outline" className="flex-1">
+                          <a href="https://linkedin.com/messaging" target="_blank" rel="noopener noreferrer">
+                            <Linkedin className="h-4 w-4 mr-2" />
+                            Open LinkedIn
+                          </a>
+                        </Button>
+                      )}
+                      {suggestedAction.actionType === 'instagram' && (
+                        <Button asChild variant="outline" className="flex-1">
+                          <a href="https://instagram.com/direct/inbox" target="_blank" rel="noopener noreferrer">
+                            <Instagram className="h-4 w-4 mr-2" />
+                            Open Instagram
+                          </a>
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </div>
+        )}
 
         {leadInfo && (
           <div className="mt-4 p-4 bg-purple-50 dark:bg-purple-950/30 rounded-lg border border-purple-200 dark:border-purple-800">
