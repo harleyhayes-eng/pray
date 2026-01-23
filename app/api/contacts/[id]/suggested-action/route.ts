@@ -276,10 +276,10 @@ function determineBestAction(
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: Promise<{ contactId: string }> }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { contactId } = await params
+    const { id: contactId } = await params
     const searchParams = request.nextUrl.searchParams
     const category = searchParams.get('category') || 'fresh'
     const daysSinceContact = parseInt(searchParams.get('daysSinceContact') || '0')
