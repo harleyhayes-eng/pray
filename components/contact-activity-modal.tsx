@@ -310,7 +310,7 @@ export function ContactActivityModal({
             )}
             {contact?.hubspotId && (
               <a
-                href={`https://app.hubspot.com/contacts/2592247/record/${contact.hubspotId?.startsWith('lead-') ? '0-136' : '0-1'}/${contact.hubspotId?.replace('lead-', '')}`}
+                href={`https://app.hubspot.com/contacts/${process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID}/record/${contact.hubspotId?.startsWith('lead-') ? '0-136' : '0-1'}/${contact.hubspotId?.replace('lead-', '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="hover:underline flex items-center gap-1"
