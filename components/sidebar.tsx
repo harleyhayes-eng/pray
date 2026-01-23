@@ -13,6 +13,7 @@ import {
   Settings,
   Sparkles,
   LayoutDashboard,
+  Archive,
 } from 'lucide-react'
 
 interface Counts {
@@ -117,6 +118,12 @@ export function Sidebar() {
       href: '/activity',
       label: 'Completed',
       icon: <CheckCircle className="h-5 w-5" />,
+      section: null,
+    },
+    {
+      href: '/archived',
+      label: 'Archived',
+      icon: <Archive className="h-5 w-5" />,
       section: null,
     },
     {

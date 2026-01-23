@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -13,6 +13,7 @@ import {
   Sprout,
   Ghost,
   RefreshCw,
+  Loader2,
 } from 'lucide-react'
 import { formatRelativeTime, getSourceIcon } from '@/lib/utils'
 import type { AccountCategory } from '@/lib/db/schema'
@@ -24,57 +25,9 @@ interface CompletedTask {
   title: string
   category: AccountCategory
   source?: string
-  completedAt: Date
+  completedAt: Date | string | null
+  type: 'regular' | 'custom'
 }
-
-// Demo data
-const demoCompletedTasks: CompletedTask[] = [
-  {
-    id: '1',
-    accountName: 'Pastor John Smith',
-    company: 'Grace Community Church',
-    title: 'Replied to email about media equipment',
-    category: 'fire',
-    source: 'email',
-    completedAt: new Date(Date.now() - 1000 * 60 * 30), // 30 min ago
-  },
-  {
-    id: '2',
-    accountName: 'Sarah Johnson',
-    company: 'Hillside Ministries',
-    title: 'Sent follow-up proposal',
-    category: 'fire',
-    source: 'hubspot',
-    completedAt: new Date(Date.now() - 1000 * 60 * 60 * 2), // 2 hours ago
-  },
-  {
-    id: '3',
-    accountName: 'Pastor David Chen',
-    company: 'New Life Church',
-    title: 'Shared tech trends video',
-    category: 'fresh',
-    source: 'email',
-    completedAt: new Date(Date.now() - 1000 * 60 * 60 * 24), // 1 day ago
-  },
-  {
-    id: '4',
-    accountName: 'Rebecca Martinez',
-    company: 'Word of Life Media',
-    title: 'Re-engaged with article',
-    category: 'fresh',
-    source: 'linkedin',
-    completedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 2), // 2 days ago
-  },
-  {
-    id: '5',
-    accountName: 'James Thompson',
-    company: 'Mountain View Baptist',
-    title: 'Revived with new outreach',
-    category: 'forgotten',
-    source: 'email',
-    completedAt: new Date(Date.now() - 1000 * 60 * 60 * 24 * 3), // 3 days ago
-  },
-]
 
 const categoryIcons = {
   fire: <Flame className="h-4 w-4 text-fire-primary" />,
@@ -86,13 +39,33 @@ const categoryIcons = {
 }
 
 export default function ActivityPage() {
+  const [completedTasks, setCompletedTasks] = useState<CompletedTask[]>([])
+  const [isLoading, setIsLoading] = useState(true)
   const [filter, setFilter] = useState<AccountCategory | 'all'>('all')
   const [dateRange, setDateRange] = useState<'today' | 'week' | 'month' | 'all'>('all')
 
-  const filteredTasks = demoCompletedTasks.filter((task) => {
+  // Fetch completed tasks
+  useEffect(() => {
+    const fetchCompletedTasks = async () => {
+      setIsLoading(true)
+      try {
+        const res = await fetch('/api/completed-tasks')
+        const data = await res.json()
+        setCompletedTasks(data.tasks || [])
+      } catch (error) {
+        console.error('Error fetching completed tasks:', error)
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
+    fetchCompletedTasks()
+  }, [])
+
+  const filteredTasks = completedTasks.filter((task) => {
     if (filter !== 'all' && task.category !== filter) return false
 
-    if (dateRange !== 'all') {
+    if (dateRange !== 'all' && task.completedAt) {
       const now = new Date()
       const taskDate = new Date(task.completedAt)
       const diffDays = Math.floor((now.getTime() - taskDate.getTime()) / (1000 * 60 * 60 * 24))
@@ -106,12 +79,14 @@ export default function ActivityPage() {
   })
 
   // Stats
-  const todayCount = demoCompletedTasks.filter((t) => {
+  const todayCount = completedTasks.filter((t) => {
+    if (!t.completedAt) return false
     const diffDays = Math.floor((Date.now() - new Date(t.completedAt).getTime()) / (1000 * 60 * 60 * 24))
     return diffDays === 0
   }).length
 
-  const weekCount = demoCompletedTasks.filter((t) => {
+  const weekCount = completedTasks.filter((t) => {
+    if (!t.completedAt) return false
     const diffDays = Math.floor((Date.now() - new Date(t.completedAt).getTime()) / (1000 * 60 * 60 * 24))
     return diffDays <= 7
   }).length
@@ -169,7 +144,7 @@ export default function ActivityPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold">{demoCompletedTasks.length}</div>
+              <div className="text-3xl font-bold">{completedTasks.length}</div>
               <p className="text-xs text-muted-foreground">tasks completed</p>
             </CardContent>
           </Card>
@@ -217,10 +192,19 @@ export default function ActivityPage() {
 
         {/* Tasks list */}
         <div className="space-y-3">
-          {filteredTasks.length === 0 ? (
+          {isLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+          ) : filteredTasks.length === 0 ? (
             <div className="text-center py-12 bg-muted/30 rounded-lg">
               <CheckCircle className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
-              <p className="text-muted-foreground">No completed tasks match your filters</p>
+              <p className="text-muted-foreground">
+                {completedTasks.length === 0
+                  ? 'No completed tasks yet - complete some follow-ups to see them here!'
+                  : 'No completed tasks match your filters'
+                }
+              </p>
             </div>
           ) : (
             filteredTasks.map((task) => (
@@ -248,9 +232,11 @@ export default function ActivityPage() {
                       {categoryIcons[task.category]}
                       <span className="ml-1 capitalize">{task.category}</span>
                     </Badge>
-                    <span className="text-sm text-muted-foreground">
-                      {formatRelativeTime(task.completedAt)}
-                    </span>
+                    {task.completedAt && (
+                      <span className="text-sm text-muted-foreground">
+                        {formatRelativeTime(new Date(task.completedAt))}
+                      </span>
+                    )}
                   </div>
                 </div>
               </Card>

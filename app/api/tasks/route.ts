@@ -29,7 +29,10 @@ export async function GET(request: NextRequest) {
       })
       .from(tasks)
       .leftJoin(accounts, eq(tasks.accountId, accounts.id))
-      .where(and(...conditions))
+      .where(and(
+        ...conditions,
+        eq(accounts.isIgnored, false) // Filter out archived/forgotten accounts
+      ))
       .orderBy(desc(tasks.createdAt))
 
     const formattedTasks = result.map((r) => ({
