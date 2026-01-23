@@ -31,8 +31,12 @@ interface Organization {
     hubspotId?: string
     dealValue?: number
     dealStage?: string
+    hasDeal?: boolean
+    touchesCount?: number
   }[]
   totalDealValue: number
+  hasDeal?: boolean
+  totalTouchesCount?: number
   oldestDaysSinceContact: number
   newestDaysSinceContact: number
 }
@@ -132,6 +136,8 @@ export function ForgottenSection({
               company={org.company}
               contacts={org.contacts}
               totalDealValue={org.totalDealValue}
+              hasDeal={org.hasDeal}
+              totalTouchesCount={org.totalTouchesCount}
               oldestDaysSinceContact={org.oldestDaysSinceContact}
               newestDaysSinceContact={org.newestDaysSinceContact}
               category="forgotten"

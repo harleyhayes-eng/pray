@@ -200,15 +200,27 @@ export async function syncNylasEmail(userId: string, grantId: string): Promise<n
         .where(eq(activities.externalId, message.id))
 
       if (existingActivity.length === 0) {
-        // Check if thread has user reply
+        // Check if user has replied AFTER this message in the thread
         const thread = await fetchThread(grantId, message.thread_id)
-        const hasUserReplied = thread?.participants.some(
-          p => p.email.toLowerCase() === userEmail.toLowerCase()
-        ) && (thread?.message_ids.length || 0) > 1
+        let hasUserReplied = false
+
+        if (thread && thread.message_ids && thread.message_ids.length > 1) {
+          // Find the position of this message in the thread
+          const messageIndex = thread.message_ids.indexOf(message.id)
+          // Check if there's a message from the user AFTER this one
+          // This requires checking the messages, but we can approximate by checking
+          // if the user is a participant and there are messages after this one
+          const messagesAfter = messageIndex >= 0 ? thread.message_ids.slice(messageIndex + 1) : []
+          // If the user sent a message after this inbound message, they replied
+          // For now, we check if user participated AND this isn't the last message
+          hasUserReplied = messagesAfter.length > 0 && thread.participants?.some(
+            p => p.email.toLowerCase() === userEmail.toLowerCase()
+          )
+        }
 
         // Only mark as needing response if:
         // 1. It's inbound
-        // 2. User hasn't replied
+        // 2. User hasn't replied AFTER this message
         // 3. It's NOT from an automated/marketing source
         const isAutomated = isAutomatedOrMarketing(
           contactName || '',

@@ -82,6 +82,7 @@ export const accounts = sqliteTable('accounts', {
 
   // Metadata
   notes: text('notes'),
+  touchesCount: integer('touches_count').default(0),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 })

@@ -3,6 +3,7 @@ import { db, syncStatus, generateId } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
 import { syncHubSpot } from '@/lib/integrations/hubspot'
 import { syncNylasEmail, syncNylasCalendar } from '@/lib/integrations/nylas'
+import { syncIMessages } from '@/lib/integrations/imessage'
 import type { ActivitySource } from '@/lib/db/schema'
 
 // POST /api/sync - Trigger sync for one or all sources
@@ -61,6 +62,10 @@ export async function POST(request: NextRequest) {
               throw new Error('Gmail not connected. Please connect via Settings first.')
             }
             count = await syncNylasCalendar(userId, calEmailStatus[0].syncCursor)
+            break
+          case 'sms':
+            // Sync iMessages from local Mac Messages database
+            count = await syncIMessages(userId, 30)
             break
           default:
             throw new Error(`Sync not implemented for ${src}`)

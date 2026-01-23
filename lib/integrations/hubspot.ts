@@ -97,7 +97,8 @@ async function fetchDeals(accessToken: string): Promise<HubSpotDeal[]> {
 
 // Fetch recent activities for a contact
 async function fetchActivities(accessToken: string, contactId: string): Promise<HubSpotActivity[]> {
-  const response = await fetch(
+  // First get email association IDs
+  const assocResponse = await fetch(
     `${HUBSPOT_API_BASE}/crm/v3/objects/contacts/${contactId}/associations/emails`,
     {
       headers: {
@@ -107,12 +108,47 @@ async function fetchActivities(accessToken: string, contactId: string): Promise<
     }
   )
 
-  if (!response.ok) {
+  if (!assocResponse.ok) {
     return []
   }
 
-  const data = await response.json()
-  return data.results || []
+  const assocData = await assocResponse.json()
+  const emailIds = (assocData.results || []).map((r: { id: string }) => r.id)
+
+  if (emailIds.length === 0) {
+    return []
+  }
+
+  // Fetch actual email objects with properties
+  const emailActivities: HubSpotActivity[] = []
+
+  for (const emailId of emailIds.slice(0, 10)) { // Limit to 10 most recent
+    try {
+      const emailResponse = await fetch(
+        `${HUBSPOT_API_BASE}/crm/v3/objects/emails/${emailId}?properties=hs_timestamp,hs_activity_type,hs_body_preview,hs_email_subject,hs_email_direction`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      )
+
+      if (emailResponse.ok) {
+        const emailData = await emailResponse.json()
+        if (emailData && emailData.properties) {
+          emailActivities.push({
+            id: emailData.id,
+            properties: emailData.properties,
+          })
+        }
+      }
+    } catch {
+      // Skip failed email fetches
+    }
+  }
+
+  return emailActivities
 }
 
 // Determine account category based on activity
@@ -167,13 +203,13 @@ export async function syncHubSpot(userId: string): Promise<number> {
       // Fetch activities for this contact
       const contactActivities = await fetchActivities(accessToken, contact.id)
       const lastActivity = contactActivities[0]
-      const lastActivityDate = lastActivity
+      const lastActivityDate = lastActivity?.properties?.hs_timestamp
         ? new Date(lastActivity.properties.hs_timestamp)
         : null
 
       // Check for unreplied inbound messages
       const hasUnrepliedInbound = contactActivities.some(
-        (a) => a.properties.hs_email_direction === 'INCOMING'
+        (a) => a.properties?.hs_email_direction === 'INCOMING'
       )
 
       const category = determineCategory(lastActivityDate, hasUnrepliedInbound, null, null)
@@ -208,6 +244,11 @@ export async function syncHubSpot(userId: string): Promise<number> {
 
       // Sync activities
       for (const activity of contactActivities) {
+        // Skip activities without required properties
+        if (!activity.id || !activity.properties?.hs_timestamp) {
+          continue
+        }
+
         const activityExists = await db.select()
           .from(activities)
           .where(eq(activities.externalId, activity.id))
@@ -218,18 +259,19 @@ export async function syncHubSpot(userId: string): Promise<number> {
             .where(eq(accounts.hubspotId, contact.id))
 
           if (accountRecord.length > 0) {
+            const isIncoming = activity.properties.hs_email_direction === 'INCOMING'
             await db.insert(activities).values({
               id: generateId(),
               accountId: accountRecord[0].id,
               userId,
               source: 'hubspot',
               type: 'email',
-              direction: activity.properties.hs_email_direction === 'INCOMING' ? 'inbound' : 'outbound',
-              subject: activity.properties.hs_email_subject,
-              snippet: activity.properties.hs_body_preview,
+              direction: isIncoming ? 'inbound' : 'outbound',
+              subject: activity.properties.hs_email_subject || null,
+              snippet: activity.properties.hs_body_preview || null,
               externalId: activity.id,
               activityDate: new Date(activity.properties.hs_timestamp),
-              needsResponse: activity.properties.hs_email_direction === 'INCOMING',
+              needsResponse: isIncoming,
             })
           }
         }

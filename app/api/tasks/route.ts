@@ -41,6 +41,8 @@ export async function GET(request: NextRequest) {
       hubspotId: r.account?.hubspotId,
       dealValue: r.account?.dealValue,
       dealStage: r.account?.dealStage,
+      hasDeal: !!(r.account?.dealValue || r.account?.dealStage),
+      touchesCount: r.account?.touchesCount || 0,
       accountStatus: r.account?.accountStatus || 'prospect',
     }))
 
@@ -50,6 +52,8 @@ export async function GET(request: NextRequest) {
         company: string
         contacts: typeof formattedTasks
         totalDealValue: number
+        hasDeal: boolean
+        totalTouchesCount: number
         oldestDaysSinceContact: number
         newestDaysSinceContact: number
       }>()
@@ -62,6 +66,8 @@ export async function GET(request: NextRequest) {
             company,
             contacts: [],
             totalDealValue: 0,
+            hasDeal: false,
+            totalTouchesCount: 0,
             oldestDaysSinceContact: 0,
             newestDaysSinceContact: 999,
           })
@@ -72,6 +78,13 @@ export async function GET(request: NextRequest) {
 
         if (task.dealValue) {
           org.totalDealValue += task.dealValue
+          org.hasDeal = true
+        }
+        if (task.dealStage) {
+          org.hasDeal = true
+        }
+        if (task.touchesCount) {
+          org.totalTouchesCount += task.touchesCount
         }
 
         if (task.daysSinceContact !== undefined && task.daysSinceContact !== null) {
@@ -80,13 +93,17 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      // Convert to array and sort by contact count (descending)
+      // Convert to array and sort: deals first, then by deal value, then by contact count
       const organizations = Array.from(orgMap.values())
         .sort((a, b) => {
-          // Sort by deal value first, then by contact count
+          // Deals always come first
+          if (a.hasDeal && !b.hasDeal) return -1
+          if (!a.hasDeal && b.hasDeal) return 1
+          // Then sort by deal value
           if (b.totalDealValue !== a.totalDealValue) {
             return b.totalDealValue - a.totalDealValue
           }
+          // Then by contact count
           return b.contacts.length - a.contacts.length
         })
 
@@ -161,6 +178,10 @@ export async function PATCH(request: NextRequest) {
 
     // Handle specific actions
     if (action === 'complete') {
+      // Get the task to find the account
+      const [task] = await db.select().from(tasks).where(eq(tasks.id, id))
+
+      // Mark task as completed
       await db.update(tasks)
         .set({
           status: 'completed',
@@ -168,6 +189,31 @@ export async function PATCH(request: NextRequest) {
           updatedAt: new Date(),
         })
         .where(eq(tasks.id, id))
+
+      // Increment touches count and update last touch date
+      // Account will naturally re-appear in Fresh after threshold days
+      if (task) {
+        const [account] = await db.select().from(accounts).where(eq(accounts.id, task.accountId))
+        const newTouchesCount = (account?.touchesCount || 0) + 1
+
+        await db.update(accounts)
+          .set({
+            touchesCount: newTouchesCount,
+            lastTouchDate: new Date(), // Reset last touch to now
+            updatedAt: new Date(),
+          })
+          .where(eq(accounts.id, task.accountId))
+
+        // Record the category change in history
+        await db.insert(categoryHistory).values({
+          id: generateId(),
+          accountId: task.accountId,
+          userId,
+          fromCategory: task.category,
+          toCategory: 'fresh',
+          reason: `Completed touch #${newTouchesCount}`,
+        })
+      }
 
       return NextResponse.json({ success: true })
     }

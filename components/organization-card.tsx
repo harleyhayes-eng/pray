@@ -47,6 +47,8 @@ interface Contact {
   hubspotId?: string
   dealValue?: number
   dealStage?: string
+  hasDeal?: boolean
+  touchesCount?: number
   accountStatus?: AccountStatus
 }
 
@@ -61,6 +63,8 @@ export interface OrganizationCardProps {
   company: string
   contacts: Contact[]
   totalDealValue: number
+  hasDeal?: boolean
+  totalTouchesCount?: number
   oldestDaysSinceContact: number
   newestDaysSinceContact: number
   category: AccountCategory
@@ -78,6 +82,8 @@ export function OrganizationCard({
   company,
   contacts,
   totalDealValue,
+  hasDeal,
+  totalTouchesCount,
   oldestDaysSinceContact,
   newestDaysSinceContact,
   category,
@@ -205,8 +211,11 @@ export function OrganizationCard({
           {/* Organization info */}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-3">
-              {totalDealValue > 0 && (
-                <span className="text-lg" title={`Deal value: $${totalDealValue.toLocaleString()}`}>💰</span>
+              {hasDeal && (
+                <Badge className="bg-amber-500 text-white hover:bg-amber-600 shrink-0">
+                  <DollarSign className="h-3 w-3 mr-1" />
+                  Existing Deal
+                </Badge>
               )}
               <h3 className="font-semibold text-foreground truncate text-lg">
                 {company}
@@ -257,6 +266,11 @@ export function OrganizationCard({
 
           {/* Actions */}
           <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
+            {(totalTouchesCount || 0) > 0 && (
+              <Badge variant="secondary" className="h-8 px-3">
+                {totalTouchesCount} {totalTouchesCount === 1 ? 'touch' : 'touches'}
+              </Badge>
+            )}
             <Button
               variant="outline"
               size="sm"
