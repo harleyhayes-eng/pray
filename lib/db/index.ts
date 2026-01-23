@@ -1,0 +1,234 @@
+import Database from 'better-sqlite3'
+import { drizzle, BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import * as schema from './schema'
+import path from 'path'
+import fs from 'fs'
+
+// Generate a unique ID
+export function generateId(): string {
+  return crypto.randomUUID()
+}
+
+// Lazy-load the database connection to avoid issues during build
+let _db: BetterSQLite3Database<typeof schema> | null = null
+
+function getDatabase(): BetterSQLite3Database<typeof schema> {
+  if (_db) return _db
+
+  // Ensure data directory exists
+  const dataDir = path.join(process.cwd(), 'data')
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true })
+  }
+
+  const dbPath = path.join(dataDir, 'follow-up-fairy.db')
+  const sqlite = new Database(dbPath)
+
+  // Enable WAL mode for better performance
+  sqlite.pragma('journal_mode = WAL')
+
+  _db = drizzle(sqlite, { schema })
+  return _db
+}
+
+// Export db as a getter
+export const db = new Proxy({} as BetterSQLite3Database<typeof schema>, {
+  get(_, prop) {
+    const database = getDatabase()
+    const value = (database as any)[prop]
+    if (typeof value === 'function') {
+      return value.bind(database)
+    }
+    return value
+  },
+})
+
+// Initialize database tables
+export function initializeDatabase() {
+  const dataDir = path.join(process.cwd(), 'data')
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true })
+  }
+
+  const dbPath = path.join(dataDir, 'follow-up-fairy.db')
+  const sqlite = new Database(dbPath)
+
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT,
+      email TEXT NOT NULL UNIQUE,
+      email_verified INTEGER,
+      image TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS auth_accounts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      provider_account_id TEXT NOT NULL,
+      refresh_token TEXT,
+      access_token TEXT,
+      expires_at INTEGER,
+      token_type TEXT,
+      scope TEXT,
+      id_token TEXT,
+      session_state TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      session_token TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS verification_tokens (
+      identifier TEXT NOT NULL,
+      token TEXT NOT NULL UNIQUE,
+      expires INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS accounts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      email TEXT,
+      company TEXT,
+      phone TEXT,
+      hubspot_id TEXT,
+      linkedin_url TEXT,
+      category TEXT NOT NULL DEFAULT 'fresh',
+      is_ignored INTEGER NOT NULL DEFAULT 0,
+      last_touch_date INTEGER,
+      next_follow_up INTEGER,
+      sentiment_score REAL,
+      urgency_score REAL,
+      deal_value REAL,
+      deal_stage TEXT,
+      pipeline_id TEXT,
+      industry_tags TEXT,
+      account_type TEXT,
+      notes TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS activities (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      source TEXT NOT NULL,
+      type TEXT NOT NULL,
+      direction TEXT NOT NULL,
+      subject TEXT,
+      content TEXT,
+      snippet TEXT,
+      external_id TEXT,
+      thread_id TEXT,
+      sentiment TEXT,
+      sentiment_score REAL,
+      has_action_item INTEGER DEFAULT 0,
+      action_item_text TEXT,
+      is_unread INTEGER DEFAULT 0,
+      needs_response INTEGER DEFAULT 0,
+      activity_date INTEGER NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      activity_id TEXT REFERENCES activities(id) ON DELETE SET NULL,
+      category TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      last_message_preview TEXT,
+      source TEXT,
+      urgency_reason TEXT,
+      suggested_content_url TEXT,
+      suggested_content_title TEXT,
+      suggested_content_type TEXT,
+      suggested_outreach TEXT,
+      due_date INTEGER,
+      days_since_contact INTEGER,
+      status TEXT NOT NULL DEFAULT 'pending',
+      completed_at INTEGER,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS content_suggestions (
+      id TEXT PRIMARY KEY,
+      account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+      type TEXT NOT NULL,
+      url TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      thumbnail_url TEXT,
+      relevance_score REAL,
+      matched_tags TEXT,
+      source_name TEXT,
+      published_at INTEGER,
+      is_used INTEGER DEFAULT 0,
+      used_at INTEGER,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS category_history (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      from_category TEXT,
+      to_category TEXT NOT NULL,
+      reason TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_status (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      source TEXT NOT NULL,
+      last_sync_at INTEGER,
+      last_sync_status TEXT,
+      last_sync_error TEXT,
+      sync_cursor TEXT,
+      is_connected INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS user_settings (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      fresh_threshold_days INTEGER DEFAULT 14,
+      forgotten_threshold_days INTEGER DEFAULT 30,
+      fire_urgency_hours INTEGER DEFAULT 24,
+      email_digest INTEGER DEFAULT 1,
+      browser_notifications INTEGER DEFAULT 0,
+      industry_focus TEXT,
+      dark_mode INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    -- Indexes for performance
+    CREATE INDEX IF NOT EXISTS idx_accounts_user_id ON accounts(user_id);
+    CREATE INDEX IF NOT EXISTS idx_accounts_category ON accounts(category);
+    CREATE INDEX IF NOT EXISTS idx_accounts_last_touch ON accounts(last_touch_date);
+    CREATE INDEX IF NOT EXISTS idx_activities_account_id ON activities(account_id);
+    CREATE INDEX IF NOT EXISTS idx_activities_user_id ON activities(user_id);
+    CREATE INDEX IF NOT EXISTS idx_activities_date ON activities(activity_date);
+    CREATE INDEX IF NOT EXISTS idx_tasks_user_id ON tasks(user_id);
+    CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category);
+    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+  `)
+
+  sqlite.close()
+}
+
+// Export schema for use elsewhere
+export * from './schema'

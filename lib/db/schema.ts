@@ -1,0 +1,259 @@
+import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core'
+
+// Account categories
+export type AccountCategory = 'fire' | 'fresh' | 'forgotten' | 'found' | 'lost' | 'flip'
+export type AccountStatus = 'prospect' | 'client' | 'churned' | 'disqualified'
+export type TaskStatus = 'pending' | 'completed'
+export type ActivitySource = 'hubspot' | 'email' | 'sms' | 'avoma' | 'slack' | 'linkedin'
+export type ActivityType = 'email' | 'call' | 'meeting' | 'message' | 'note' | 'task'
+export type ActivityDirection = 'inbound' | 'outbound'
+export type SentimentType = 'positive' | 'negative' | 'neutral'
+
+// User accounts (for auth)
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  name: text('name'),
+  email: text('email').notNull().unique(),
+  emailVerified: integer('email_verified', { mode: 'timestamp' }),
+  image: text('image'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+export const authAccounts = sqliteTable('auth_accounts', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  type: text('type').notNull(),
+  provider: text('provider').notNull(),
+  providerAccountId: text('provider_account_id').notNull(),
+  refreshToken: text('refresh_token'),
+  accessToken: text('access_token'),
+  expiresAt: integer('expires_at'),
+  tokenType: text('token_type'),
+  scope: text('scope'),
+  idToken: text('id_token'),
+  sessionState: text('session_state'),
+})
+
+export const sessions = sqliteTable('sessions', {
+  id: text('id').primaryKey(),
+  sessionToken: text('session_token').notNull().unique(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  expires: integer('expires', { mode: 'timestamp' }).notNull(),
+})
+
+export const verificationTokens = sqliteTable('verification_tokens', {
+  identifier: text('identifier').notNull(),
+  token: text('token').notNull().unique(),
+  expires: integer('expires', { mode: 'timestamp' }).notNull(),
+})
+
+// CRM Accounts (contacts/companies)
+export const accounts = sqliteTable('accounts', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  email: text('email'),
+  company: text('company'),
+  phone: text('phone'),
+  hubspotId: text('hubspot_id'),
+  linkedinUrl: text('linkedin_url'),
+
+  // Categorization
+  category: text('category').$type<AccountCategory>().notNull().default('fresh'),
+  accountStatus: text('account_status').$type<AccountStatus>().notNull().default('prospect'),
+  isIgnored: integer('is_ignored', { mode: 'boolean' }).notNull().default(false),
+
+  // Timing
+  lastTouchDate: integer('last_touch_date', { mode: 'timestamp' }),
+  nextFollowUp: integer('next_follow_up', { mode: 'timestamp' }),
+
+  // Scoring
+  sentimentScore: real('sentiment_score'),
+  urgencyScore: real('urgency_score'),
+  dealValue: real('deal_value'),
+
+  // Deal info
+  dealStage: text('deal_stage'),
+  pipelineId: text('pipeline_id'),
+
+  // Tags/classification
+  industryTags: text('industry_tags'), // JSON array: ["church", "media ministry", etc.]
+  accountType: text('account_type'), // e.g., "mega church", "radio ministry"
+
+  // Metadata
+  notes: text('notes'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Activities from all sources
+export const activities = sqliteTable('activities', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+
+  // Source and type
+  source: text('source').$type<ActivitySource>().notNull(),
+  type: text('type').$type<ActivityType>().notNull(),
+  direction: text('direction').$type<ActivityDirection>().notNull(),
+
+  // Content
+  subject: text('subject'),
+  content: text('content'),
+  snippet: text('snippet'), // Short preview
+
+  // External references
+  externalId: text('external_id'), // ID from source system
+  threadId: text('thread_id'), // For email threads
+
+  // Analysis
+  sentiment: text('sentiment').$type<SentimentType>(),
+  sentimentScore: real('sentiment_score'),
+  hasActionItem: integer('has_action_item', { mode: 'boolean' }).default(false),
+  actionItemText: text('action_item_text'),
+
+  // Status
+  isUnread: integer('is_unread', { mode: 'boolean' }).default(false),
+  needsResponse: integer('needs_response', { mode: 'boolean' }).default(false),
+
+  // Timing
+  activityDate: integer('activity_date', { mode: 'timestamp' }).notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Follow-up tasks
+export const tasks = sqliteTable('tasks', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  activityId: text('activity_id').references(() => activities.id, { onDelete: 'set null' }),
+
+  // Task details
+  category: text('category').$type<AccountCategory>().notNull(),
+  title: text('title').notNull(),
+  description: text('description'),
+
+  // Context
+  lastMessagePreview: text('last_message_preview'),
+  source: text('source').$type<ActivitySource>(),
+  urgencyReason: text('urgency_reason'),
+
+  // For Fresh follow-ups
+  suggestedContentUrl: text('suggested_content_url'),
+  suggestedContentTitle: text('suggested_content_title'),
+  suggestedContentType: text('suggested_content_type'), // article, video, news
+  suggestedOutreach: text('suggested_outreach'),
+
+  // Timing
+  dueDate: integer('due_date', { mode: 'timestamp' }),
+  daysSinceContact: integer('days_since_contact'),
+
+  // Status
+  status: text('status').$type<TaskStatus>().notNull().default('pending'),
+  completedAt: integer('completed_at', { mode: 'timestamp' }),
+
+  // Metadata
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Content suggestions for Fresh follow-ups
+export const contentSuggestions = sqliteTable('content_suggestions', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id').references(() => accounts.id, { onDelete: 'cascade' }),
+
+  // Content details
+  type: text('type').notNull(), // article, video, news, social
+  url: text('url').notNull(),
+  title: text('title').notNull(),
+  description: text('description'),
+  thumbnailUrl: text('thumbnail_url'),
+
+  // Relevance
+  relevanceScore: real('relevance_score'),
+  matchedTags: text('matched_tags'), // JSON array of matched industry tags
+
+  // Source
+  sourceName: text('source_name'), // e.g., "YouTube", "Christianity Today"
+  publishedAt: integer('published_at', { mode: 'timestamp' }),
+
+  // Status
+  isUsed: integer('is_used', { mode: 'boolean' }).default(false),
+  usedAt: integer('used_at', { mode: 'timestamp' }),
+
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Category change history
+export const categoryHistory = sqliteTable('category_history', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+
+  fromCategory: text('from_category').$type<AccountCategory>(),
+  toCategory: text('to_category').$type<AccountCategory>().notNull(),
+  reason: text('reason'),
+
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Sync status for integrations
+export const syncStatus = sqliteTable('sync_status', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  source: text('source').$type<ActivitySource>().notNull(),
+
+  lastSyncAt: integer('last_sync_at', { mode: 'timestamp' }),
+  lastSyncStatus: text('last_sync_status'), // success, error, partial
+  lastSyncError: text('last_sync_error'),
+  syncCursor: text('sync_cursor'), // For pagination/incremental sync
+
+  isConnected: integer('is_connected', { mode: 'boolean' }).default(false),
+
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Custom follow-up tasks (manually created)
+export const customTasks = sqliteTable('custom_tasks', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+
+  // Task details
+  priority: text('priority').$type<'fire' | 'fresh' | 'forgotten'>().notNull().default('fresh'),
+  description: text('description').notNull(),
+  dueDate: integer('due_date', { mode: 'timestamp' }).notNull(),
+
+  // Status
+  status: text('status').$type<TaskStatus>().notNull().default('pending'),
+  completedAt: integer('completed_at', { mode: 'timestamp' }),
+
+  // Metadata
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// User settings
+export const userSettings = sqliteTable('user_settings', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().unique().references(() => users.id, { onDelete: 'cascade' }),
+
+  // Thresholds
+  freshThresholdDays: integer('fresh_threshold_days').default(14),
+  forgottenThresholdDays: integer('forgotten_threshold_days').default(30),
+  fireUrgencyHours: integer('fire_urgency_hours').default(24),
+
+  // Notifications
+  emailDigest: integer('email_digest', { mode: 'boolean' }).default(true),
+  browserNotifications: integer('browser_notifications', { mode: 'boolean' }).default(false),
+
+  // Content preferences
+  industryFocus: text('industry_focus'), // JSON array
+
+  // UI preferences
+  darkMode: integer('dark_mode', { mode: 'boolean' }).default(false),
+
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})

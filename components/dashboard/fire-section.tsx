@@ -1,0 +1,132 @@
+'use client'
+
+import { Flame } from 'lucide-react'
+import { OrganizationCard } from '@/components/organization-card'
+import { CustomTaskCard } from '@/components/custom-task-card'
+import type { AccountCategory, AccountStatus } from '@/lib/db/schema'
+
+interface CustomTask {
+  id: string
+  accountId: string
+  priority: 'fire' | 'fresh' | 'forgotten'
+  description: string
+  dueDate: string
+  status: string
+  accountName: string
+  accountCompany: string | null
+}
+
+interface Organization {
+  company: string
+  contacts: {
+    id: string
+    accountId: string
+    accountName: string
+    title: string
+    description?: string
+    daysSinceContact?: number
+    email?: string
+    phone?: string
+    hubspotId?: string
+    dealValue?: number
+    dealStage?: string
+  }[]
+  totalDealValue: number
+  oldestDaysSinceContact: number
+  newestDaysSinceContact: number
+}
+
+interface FireSectionProps {
+  organizations: Organization[]
+  totalContacts: number
+  customTasks?: CustomTask[]
+  onComplete?: (id: string) => void
+  onMove?: (id: string, category: AccountCategory) => void
+  onMoveAll?: (ids: string[], category: AccountCategory, fromCategory: AccountCategory, orgName: string) => void
+  onForget?: (accountId: string) => void
+  onForgetAll?: (accountIds: string[], orgName: string) => void
+  onCompleteAll?: (ids: string[], orgName?: string) => void
+  onUpdateStatus?: (id: string, status: AccountStatus) => void
+  onCompleteCustomTask?: (taskId: string) => void
+}
+
+export function FireSection({
+  organizations = [],
+  totalContacts = 0,
+  customTasks = [],
+  onComplete,
+  onMove,
+  onMoveAll,
+  onForget,
+  onForgetAll,
+  onCompleteAll,
+  onUpdateStatus,
+  onCompleteCustomTask,
+}: FireSectionProps) {
+  return (
+    <div className="space-y-4">
+      {/* Section header */}
+      <div className="flex items-center gap-3 mb-6">
+        <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-fire-primary/20">
+          <Flame className="h-5 w-5 text-fire-primary" />
+        </div>
+        <div>
+          <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+            FIRE FOLLOW UPS
+            <span className="text-sm font-normal text-fire-primary bg-fire-primary/20 px-2 py-0.5 rounded-full">
+              {totalContacts} contacts in {organizations.length} orgs
+            </span>
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Urgent items requiring immediate attention
+          </p>
+        </div>
+      </div>
+
+      {/* Custom tasks (always at top) */}
+      {customTasks.length > 0 && onCompleteCustomTask && (
+        <div className="mb-4">
+          {customTasks.map((task) => (
+            <CustomTaskCard
+              key={task.id}
+              task={task}
+              onComplete={onCompleteCustomTask}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Organizations list */}
+      {organizations.length === 0 && customTasks.length === 0 ? (
+        <div className="text-center py-12 bg-muted/30 rounded-lg">
+          <Flame className="h-12 w-12 mx-auto text-muted-foreground/50 mb-3" />
+          <p className="text-muted-foreground">No urgent follow-ups right now</p>
+          <p className="text-sm text-muted-foreground/70">
+            You&apos;re all caught up!
+          </p>
+        </div>
+      ) : organizations.length > 0 && (
+        <div className="space-y-3">
+          {organizations.map((org) => (
+            <OrganizationCard
+              key={org.company}
+              company={org.company}
+              contacts={org.contacts}
+              totalDealValue={org.totalDealValue}
+              oldestDaysSinceContact={org.oldestDaysSinceContact}
+              newestDaysSinceContact={org.newestDaysSinceContact}
+              category="fire"
+              onComplete={onComplete}
+              onMove={onMove}
+              onMoveAll={onMoveAll}
+              onForget={onForget}
+              onForgetAll={onForgetAll}
+              onCompleteAll={onCompleteAll}
+              onUpdateStatus={onUpdateStatus}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
