@@ -309,15 +309,15 @@ export function ContactActivityModal({
                 {contact.phone}
               </a>
             )}
-            {contact?.hubspotUrl && (
+            {contact?.accountName && (
               <a
-                href={contact.hubspotUrl}
+                href={`https://app.hubspot.com/contacts/2592247/objects/0-2/views/all/list?query=${encodeURIComponent(contact.accountName)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="hover:underline flex items-center gap-1"
               >
                 <ExternalLink className="h-3 w-3" />
-                View in HubSpot
+                Search in HubSpot
               </a>
             )}
           </div>

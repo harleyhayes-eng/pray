@@ -445,13 +445,13 @@ function ContactRow({
             </a>
           </Button>
         )}
-        {contact.hubspotUrl && (
+        {(contact.hubspotId || contact.accountName) && (
           <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
             <a
-              href={contact.hubspotUrl}
+              href={`https://app.hubspot.com/contacts/2592247/objects/0-2/views/all/list?query=${encodeURIComponent(contact.accountName || '')}`}
               target="_blank"
               rel="noopener noreferrer"
-              title="View in HubSpot"
+              title="Search in HubSpot"
             >
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
