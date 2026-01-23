@@ -357,3 +357,28 @@ export async function PATCH(request: NextRequest) {
     )
   }
 }
+
+// DELETE /api/tasks - Delete a task
+export async function DELETE(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url)
+    const id = searchParams.get('id')
+
+    if (!id) {
+      return NextResponse.json(
+        { error: 'Task ID is required' },
+        { status: 400 }
+      )
+    }
+
+    await db.delete(tasks).where(eq(tasks.id, id))
+
+    return NextResponse.json({ success: true })
+  } catch (error) {
+    console.error('Error deleting task:', error)
+    return NextResponse.json(
+      { error: 'Failed to delete task' },
+      { status: 500 }
+    )
+  }
+}

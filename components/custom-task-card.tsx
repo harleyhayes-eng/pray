@@ -2,7 +2,7 @@
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Check, Calendar, Sparkles } from 'lucide-react'
+import { Check, Calendar, Sparkles, Trash2 } from 'lucide-react'
 
 interface CustomTask {
   id: string
@@ -18,9 +18,10 @@ interface CustomTask {
 interface CustomTaskCardProps {
   task: CustomTask
   onComplete: (taskId: string) => void
+  onDelete?: (taskId: string) => void
 }
 
-export function CustomTaskCard({ task, onComplete }: CustomTaskCardProps) {
+export function CustomTaskCard({ task, onComplete, onDelete }: CustomTaskCardProps) {
   const dueDate = new Date(task.dueDate)
   const today = new Date()
   today.setHours(0, 0, 0, 0)
@@ -69,14 +70,26 @@ export function CustomTaskCard({ task, onComplete }: CustomTaskCardProps) {
           <p className="text-sm mt-1">{task.description}</p>
         </div>
 
-        <Button
-          size="sm"
-          onClick={() => onComplete(task.id)}
-          className="bg-purple-600 hover:bg-purple-700"
-        >
-          <Check className="h-4 w-4 mr-1" />
-          Complete
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            onClick={() => onComplete(task.id)}
+            className="bg-purple-600 hover:bg-purple-700"
+          >
+            <Check className="h-4 w-4 mr-1" />
+            Complete
+          </Button>
+          {onDelete && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onDelete(task.id)}
+              className="text-muted-foreground hover:text-red-600 hover:bg-red-50"
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   )

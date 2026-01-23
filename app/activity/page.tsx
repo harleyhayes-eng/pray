@@ -14,6 +14,7 @@ import {
   Ghost,
   RefreshCw,
   Loader2,
+  Trash2,
 } from 'lucide-react'
 import { formatRelativeTime, getSourceIcon } from '@/lib/utils'
 import type { AccountCategory } from '@/lib/db/schema'
@@ -77,6 +78,19 @@ export default function ActivityPage() {
 
     return true
   })
+
+  const handleDelete = async (taskId: string, taskType: 'regular' | 'custom') => {
+    try {
+      if (taskType === 'custom') {
+        await fetch(`/api/custom-tasks/${taskId}`, { method: 'DELETE' })
+      } else {
+        await fetch(`/api/tasks?id=${taskId}`, { method: 'DELETE' })
+      }
+      setCompletedTasks(prev => prev.filter(t => t.id !== taskId))
+    } catch (error) {
+      console.error('Error deleting task:', error)
+    }
+  }
 
   // Stats
   const todayCount = completedTasks.filter((t) => {
@@ -237,6 +251,14 @@ export default function ActivityPage() {
                         {formatRelativeTime(new Date(task.completedAt))}
                       </span>
                     )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleDelete(task.id, task.type)}
+                      className="text-muted-foreground hover:text-red-600 hover:bg-red-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
                 </div>
               </Card>

@@ -398,6 +398,17 @@ function Dashboard() {
     }
   }
 
+  const handleDeleteCustomTask = async (taskId: string) => {
+    try {
+      await fetch(`/api/custom-tasks/${taskId}`, {
+        method: 'DELETE',
+      })
+      setCustomTasks(prev => prev.filter(t => t.id !== taskId))
+    } catch (error) {
+      console.error('Error deleting custom task:', error)
+    }
+  }
+
   // Filter custom tasks by priority
   const fireCustomTasks = customTasks.filter(t => t.priority === 'fire')
   const freshCustomTasks = customTasks.filter(t => t.priority === 'fresh')
@@ -431,6 +442,7 @@ function Dashboard() {
             onCompleteAll={handleCompleteAll}
             onUpdateStatus={handleUpdateStatus}
             onCompleteCustomTask={handleCompleteCustomTask}
+            onDeleteCustomTask={handleDeleteCustomTask}
           />
         )
       case 'fresh':
@@ -447,6 +459,7 @@ function Dashboard() {
             onCompleteAll={handleCompleteAll}
             onUpdateStatus={handleUpdateStatus}
             onCompleteCustomTask={handleCompleteCustomTask}
+            onDeleteCustomTask={handleDeleteCustomTask}
           />
         )
       case 'forgotten':
@@ -463,6 +476,7 @@ function Dashboard() {
             onCompleteAll={handleCompleteAll}
             onUpdateStatus={handleUpdateStatus}
             onCompleteCustomTask={handleCompleteCustomTask}
+            onDeleteCustomTask={handleDeleteCustomTask}
           />
         )
       case 'lff':

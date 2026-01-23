@@ -52,6 +52,7 @@ interface FreshSectionProps {
   onCompleteAll?: (ids: string[], orgName?: string) => void
   onUpdateStatus?: (id: string, status: AccountStatus) => void
   onCompleteCustomTask?: (taskId: string) => void
+  onDeleteCustomTask?: (taskId: string) => void
 }
 
 export function FreshSection({
@@ -66,6 +67,7 @@ export function FreshSection({
   onCompleteAll,
   onUpdateStatus,
   onCompleteCustomTask,
+  onDeleteCustomTask,
 }: FreshSectionProps) {
   return (
     <div className="space-y-4">
@@ -95,6 +97,7 @@ export function FreshSection({
               key={task.id}
               task={task}
               onComplete={onCompleteCustomTask}
+              onDelete={onDeleteCustomTask}
             />
           ))}
         </div>

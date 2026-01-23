@@ -52,6 +52,7 @@ interface FireSectionProps {
   onCompleteAll?: (ids: string[], orgName?: string) => void
   onUpdateStatus?: (id: string, status: AccountStatus) => void
   onCompleteCustomTask?: (taskId: string) => void
+  onDeleteCustomTask?: (taskId: string) => void
 }
 
 export function FireSection({
@@ -66,6 +67,7 @@ export function FireSection({
   onCompleteAll,
   onUpdateStatus,
   onCompleteCustomTask,
+  onDeleteCustomTask,
 }: FireSectionProps) {
   return (
     <div className="space-y-4">
@@ -95,6 +97,7 @@ export function FireSection({
               key={task.id}
               task={task}
               onComplete={onCompleteCustomTask}
+              onDelete={onDeleteCustomTask}
             />
           ))}
         </div>

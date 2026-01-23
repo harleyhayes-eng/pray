@@ -55,6 +55,7 @@ interface ForgottenSectionProps {
   onForgetAllSection?: () => void
   onUpdateStatus?: (id: string, status: AccountStatus) => void
   onCompleteCustomTask?: (taskId: string) => void
+  onDeleteCustomTask?: (taskId: string) => void
 }
 
 export function ForgottenSection({
@@ -71,6 +72,7 @@ export function ForgottenSection({
   onForgetAllSection,
   onUpdateStatus,
   onCompleteCustomTask,
+  onDeleteCustomTask,
 }: ForgottenSectionProps) {
   return (
     <div className="space-y-4">
@@ -114,6 +116,7 @@ export function ForgottenSection({
               key={task.id}
               task={task}
               onComplete={onCompleteCustomTask}
+              onDelete={onDeleteCustomTask}
             />
           ))}
         </div>
