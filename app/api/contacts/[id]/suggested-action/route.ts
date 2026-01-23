@@ -10,7 +10,7 @@ interface SuggestedAction {
   callToAction: string
 }
 
-// Ministry/church-focused message templates
+// Casual, direct message templates - Harley's voice
 function generateMinistryEmailCopy(
   contactName: string,
   company: string,
@@ -22,98 +22,104 @@ function generateMinistryEmailCopy(
 ): { subject: string; copy: string } {
   const firstName = contactName.split(' ')[0]
 
-  // First touch - introduction/connection building
+  // First touch - introduction with clear value prop
   if (touchesCount === 0) {
     return {
-      subject: `Connecting with ${company}`,
-      copy: `Hi ${firstName},
+      subject: `${company} + PRAY.COM?`,
+      copy: `Hey ${firstName}!
 
-I hope this message finds you well. I've been following the incredible work ${company} is doing in the community, and I'm genuinely inspired by your commitment to kingdom impact.
+I've loved seeing how boldly ${company} has been sharing the Gospel - your heart for reaching people is super clear.
 
-I'd love to learn more about your current initiatives and explore if there might be any way we could support the mission you're building. No pressure at all - I simply believe in what you're doing and wanted to reach out.
+It got me wondering... would it be worth connecting to explore how your message could reach even more people through the PRAY.COM platform? We've got 20M+ downloads and work with partners like Tony Evans and Family Life Radio to get their teaching in front of families every day.
 
-Would you be open to a brief conversation sometime? I'm flexible on timing and happy to work around your schedule.
+Would this be worth a quick conversation with your team?
 
-Blessings on all you're doing,`
+Blessings!
+
+Harley @ PRAY.COM`
     }
   }
 
-  // Deal in progress - nurturing the relationship
+  // Deal in progress - keep momentum going
   if (hasDeal) {
     return {
-      subject: `Thinking of you and ${company}`,
-      copy: `Hi ${firstName},
+      subject: `Quick follow up - ${company}`,
+      copy: `Hey ${firstName}!
 
-I wanted to check in and see how things are progressing on your end. I've been praying for ${company} and the impact you're making.
+Just wanted to check in and see how things are going on your end! Been thinking about ${company} and excited about what we talked about.
 
-Is there anything I can do to support you right now? Whether it's providing additional information, connecting you with resources, or simply being a sounding board - I'm here to serve.
+Is there anything I can help answer or anyone else on your team I should loop in?
 
-Looking forward to continuing our partnership in this kingdom work.
+Let me know what would be most helpful!
 
-Grace and peace,`
+Harley @ PRAY.COM`
     }
   }
 
   // Re-engagement after silence (14-30 days)
   if (daysSinceContact >= 14 && daysSinceContact < 30) {
     return {
-      subject: `Still cheering for ${company}`,
-      copy: `Hi ${firstName},
+      subject: `Still thinking about ${company}`,
+      copy: `Hey ${firstName}!
 
-It's been a few weeks since we connected, and I wanted to reach out to see how you're doing. Ministry seasons can be intense, and I completely understand if things have been busy.
+Hope you're doing well! Wanted to circle back - I know things get busy in ministry.
 
-I came across something recently that made me think of ${company} and the work you're doing. I'd love to share it with you if you're interested.
+Still excited about the possibility of getting ${company}'s message in front of our 20M+ PRAY.COM audience. We've been seeing some awesome results with our partners lately and thought of y'all.
 
-No rush on anything - just wanted you to know I'm still here and still believing in what you're building for the Kingdom.
+Is this still on your radar? Happy to jump on a quick call whenever works!
 
-Blessings,`
+Blessings!
+
+Harley @ PRAY.COM`
     }
   }
 
   // Re-engagement after long silence (30+ days)
   if (daysSinceContact >= 30) {
     return {
-      subject: `Hope you're thriving`,
-      copy: `Hi ${firstName},
+      subject: `Hey from PRAY.COM!`,
+      copy: `Hey ${firstName}!
 
-I hope this note finds you in a good season. It's been a while since we last connected, and I've been thinking about ${company} and wondering how things are going.
+It's been a minute! Hope ${company} is thriving - I've been cheering y'all on from here.
 
-I know ministry has its rhythms and demands - no pressure here. I simply wanted to reach out and let you know I'm still interested in supporting the incredible work you're doing.
+Wanted to pop back in and see if there's any interest in exploring a partnership with PRAY.COM. We've got 20M+ people looking for great teaching and content, and I think ${company} would be a perfect fit.
 
-If there's ever anything I can do to serve you or your team, please don't hesitate to reach out. I'm in your corner.
+No pressure at all - just wanted to reconnect and see if this is something worth chatting about!
 
-With gratitude for your faithfulness,`
+Blessings!
+
+Harley @ PRAY.COM`
     }
   }
 
   // Follow-up on previous conversation
   if (lastSubject) {
     return {
-      subject: `Following up: ${lastSubject}`,
-      copy: `Hi ${firstName},
+      subject: `Following up!`,
+      copy: `Hey ${firstName}!
 
-I wanted to circle back on our previous conversation. I've been reflecting on what you shared about ${company}'s vision, and I'm even more excited about the possibilities.
+Wanted to bump this back up - any thoughts on what we chatted about?
 
-Have you had a chance to think through what we discussed? I'm happy to provide any additional information or resources that might be helpful as you discern next steps.
+Happy to answer any questions or hop on a quick call if that's easier. Just let me know what works!
 
-I'm committed to making this as easy as possible for you. Whatever serves the mission best - that's what I want too.
-
-Looking forward to hearing from you,`
+Harley @ PRAY.COM`
     }
   }
 
   // Default nurturing touch
   return {
-    subject: `Checking in from a friend`,
-    copy: `Hi ${firstName},
+    subject: `Checking in - ${company}`,
+    copy: `Hey ${firstName}!
 
-I hope you're having a blessed week. I wanted to take a moment to check in and see how things are going at ${company}.
+Hope you're having a great week! Just wanted to check in and see how things are going at ${company}.
 
-Is there anything specific I can be praying for or any way I can support you right now? I genuinely care about the kingdom impact you're making and want to be a resource however I can.
+Still here if you ever want to chat about getting your message in front of our PRAY.COM audience - we've got 20M+ and always looking for great ministry partners.
 
-No agenda here - just wanted to let you know I'm thinking of you.
+Let me know if there's ever anything I can do to help!
 
-Grace and peace,`
+Blessings!
+
+Harley @ PRAY.COM`
   }
 }
 
@@ -125,10 +131,10 @@ function generateLinkedInCopy(
   const firstName = contactName.split(' ')[0]
 
   if (touchesCount === 0) {
-    return `Hi ${firstName}! I've been following ${company}'s work and I'm really inspired by what you're doing. Would love to connect and learn more about your mission. Blessings!`
+    return `Hey ${firstName}! Love what ${company} is doing. Would love to connect and chat about how PRAY.COM could help get your message to our 20M+ audience. No pressure - just thought it might be worth a conversation!`
   }
 
-  return `Hey ${firstName}! Thinking of you and ${company} - hope things are going well! Would love to catch up when you have a moment. 🙏`
+  return `Hey ${firstName}! Hope you're doing well! Just wanted to reconnect - still excited about what ${company} is building. Let me know if you ever want to chat about PRAY.COM!`
 }
 
 function generateInstagramCopy(
@@ -139,10 +145,10 @@ function generateInstagramCopy(
   const firstName = contactName.split(' ')[0]
 
   if (touchesCount === 0) {
-    return `Hey ${firstName}! 👋 Love what ${company} is doing. The kingdom impact is real! Would love to connect sometime. Blessings on all you're building! 🙌`
+    return `Hey ${firstName}! 👋 Love what y'all are doing at ${company}! Would love to chat sometime about getting your content on PRAY.COM - we've got 20M+ people who'd love it. Blessings!`
   }
 
-  return `Hey ${firstName}! 🙏 Just wanted to say hi and see how things are going with ${company}. Cheering you on from here! Let me know if there's anything I can do to support. 💪`
+  return `Hey ${firstName}! 🙏 Hope you're doing awesome! Just thinking about ${company} and wanted to say hi. Let me know if you ever want to chat!`
 }
 
 function generateTextCopy(
@@ -153,10 +159,10 @@ function generateTextCopy(
   const firstName = contactName.split(' ')[0]
 
   if (daysSinceContact >= 30) {
-    return `Hey ${firstName}! Been thinking about you and ${company}. Hope you're doing well! Would love to catch up soon. 🙏`
+    return `Hey ${firstName}! It's Harley from PRAY.COM. Been a minute - hope ${company} is thriving! Would love to catch up sometime if you're open to it 🙏`
   }
 
-  return `Hi ${firstName}! Quick check-in - how are things going? Praying for you and the team. Let me know if there's anything you need!`
+  return `Hey ${firstName}! Harley here. Just checking in - any updates on your end? Happy to chat whenever!`
 }
 
 function generateCallScript(
@@ -168,25 +174,50 @@ function generateCallScript(
 ): string {
   const firstName = contactName.split(' ')[0]
 
-  let script = `**Opening:**\n"Hi ${firstName}, this is [Your Name]. Do you have a quick moment?"\n\n`
+  let script = `**Opening:**
+"Hey ${firstName}! It's Harley from PRAY.COM - do you have a quick sec?"
+
+`
 
   if (touchesCount === 0) {
-    script += `**Purpose:**\n"I've been following the work ${company} is doing, and I'm genuinely inspired by your commitment to kingdom impact. I wanted to reach out personally because I believe we might be able to support what you're building."\n\n`
-    script += `**Discovery:**\n"Can you tell me a bit about what's on your heart for ${company} right now? What are your biggest priorities this season?"\n\n`
+    script += `**Why I'm calling:**
+"I've been following what ${company} is doing and I'm a big fan. Wanted to reach out and see if you'd be open to exploring a partnership with PRAY.COM - we've got 20M+ people looking for great content and I think y'all would be a perfect fit."
+
+**If they're interested:**
+"Awesome! What does your content look like right now? Are you doing video, audio, written... all of the above?"
+
+**Value prop:**
+"We work with folks like Tony Evans, Family Life Radio, and a bunch of other ministries to get their teaching in front of families every day. Would love to see if there's a fit here."
+
+`
   } else if (hasDeal) {
-    script += `**Purpose:**\n"I wanted to check in and see how things are progressing. I've been praying for you and the team."\n\n`
-    script += `**Discovery:**\n"Where are you at in your thinking? Is there anything I can help clarify or any concerns I can address?"\n\n`
-  } else if (daysSinceContact >= 30) {
-    script += `**Purpose:**\n"It's been a little while since we talked, and I wanted to reconnect. I'm still excited about what ${company} is doing."\n\n`
-    script += `**Discovery:**\n"What's new in your world? Any shifts in priorities or new initiatives I should know about?"\n\n`
+    script += `**Why I'm calling:**
+"Just wanted to check in on where things are at with our conversation. Been thinking about ${company} and excited about the possibilities!"
+
+**Discovery:**
+"Any questions come up on your end? Anything I can help clarify?"
+
+**Next steps:**
+"What would be most helpful for you at this point?"
+
+`
   } else {
-    script += `**Purpose:**\n"Just wanted to follow up on our previous conversation and see if anything has changed on your end."\n\n`
-    script += `**Discovery:**\n"Have you had a chance to think about what we discussed? Any questions I can answer?"\n\n`
+    script += `**Why I'm calling:**
+"Wanted to follow up on our conversation and see how things are going at ${company}!"
+
+**Check in:**
+"Is a PRAY.COM partnership still on your radar? Happy to answer any questions or chat through what it could look like."
+
+`
   }
 
-  script += `**Listen & Respond:**\n[Take notes, show genuine interest, don't rush to pitch]\n\n`
-  script += `**Close:**\n"Thank you for your time, ${firstName}. I'll be praying for ${company}. Is there a specific way I can follow up that would be most helpful for you?"\n\n`
-  script += `**After the call:**\n- Send a brief thank-you email summarizing key points\n- Log the call in HubSpot\n- Set a follow-up reminder based on agreed next steps`
+  script += `**Close:**
+"Thanks so much for your time, ${firstName}! I'll shoot you a quick email with anything we discussed. Talk soon!"
+
+**After the call:**
+- Send brief follow-up email
+- Log in HubSpot
+- Set next follow-up reminder`
 
   return script
 }
@@ -205,42 +236,41 @@ function determineBestAction(
     if (touchesCount === 0 && hasEmail) {
       return {
         actionType: 'email',
-        reasoning: 'First touch - email allows you to introduce yourself and provide value without being intrusive.'
+        reasoning: 'First touch - email lets you introduce yourself and PRAY.COM without being pushy.'
       }
     }
     if (hasDeal && hasPhone) {
       return {
         actionType: 'call',
-        reasoning: 'Active deal + urgent status - a personal call shows commitment and can address concerns immediately.'
+        reasoning: 'Active deal + urgent - a quick call keeps momentum going and shows you care.'
       }
     }
     if (hasEmail) {
       return {
         actionType: 'email',
-        reasoning: 'Urgent follow-up needed - email provides a paper trail and allows for thoughtful response.'
+        reasoning: 'Needs response - email is the best way to follow up and keep things moving.'
       }
     }
   }
 
   // Fresh category - nurturing relationship
   if (category === 'fresh') {
-    // Vary the channel based on touches to avoid fatigue
     if (touchesCount % 3 === 0 && hasPhone) {
       return {
         actionType: 'call',
-        reasoning: 'Time to add a personal touch - after multiple emails, a call can strengthen the relationship.'
+        reasoning: 'Time for a personal touch - a call can really strengthen the relationship after a few emails.'
       }
     }
     if (touchesCount % 4 === 1) {
       return {
         actionType: 'linkedin',
-        reasoning: 'Social touchpoint - engaging on LinkedIn keeps you visible without being pushy.'
+        reasoning: 'Mix it up with a social touch - keeps you visible without flooding their inbox.'
       }
     }
     if (hasEmail) {
       return {
         actionType: 'email',
-        reasoning: 'Fresh follow-up - a value-driven email keeps the conversation warm.'
+        reasoning: 'Time for a fresh follow-up - keep the conversation warm!'
       }
     }
   }
@@ -250,19 +280,19 @@ function determineBestAction(
     if (daysSinceContact >= 60) {
       return {
         actionType: 'instagram',
-        reasoning: 'Long silence - a casual social touch can re-open doors without pressure.'
+        reasoning: 'Been a while - a casual IG message can re-open the door without pressure.'
       }
     }
     if (daysSinceContact >= 45 && hasPhone) {
       return {
         actionType: 'text',
-        reasoning: 'Extended silence - a brief text is personal but low-pressure.'
+        reasoning: 'Extended silence - a quick text is personal and low-key.'
       }
     }
     if (hasEmail) {
       return {
         actionType: 'email',
-        reasoning: 'Re-engagement - a thoughtful email can reignite interest after silence.'
+        reasoning: 'Time to reconnect - a friendly email can restart the conversation.'
       }
     }
   }
@@ -270,7 +300,7 @@ function determineBestAction(
   // Default to email
   return {
     actionType: 'email',
-    reasoning: 'Email is the most versatile channel for ministry outreach.'
+    reasoning: 'Email is always a solid choice for ministry outreach.'
   }
 }
 

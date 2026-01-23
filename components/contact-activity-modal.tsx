@@ -322,6 +322,8 @@ export function ContactActivityModal({
           </div>
         </DialogHeader>
 
+        {/* Scrollable content area */}
+        <div className="flex-1 overflow-y-auto min-h-0">
         {/* Suggested Next Action */}
         {(isLoadingSuggestion || suggestedAction) && (
           <div className="mt-4 border rounded-lg overflow-hidden">
@@ -517,7 +519,7 @@ export function ContactActivityModal({
           </div>
         )}
 
-        <div className="flex-1 overflow-auto mt-4">
+        <div className="mt-4">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-semibold">Recent Activity</h3>
             <Button variant="ghost" size="sm" onClick={fetchActivities} disabled={isLoading}>
@@ -607,6 +609,7 @@ export function ContactActivityModal({
               ))}
             </div>
           )}
+        </div>
         </div>
       </DialogContent>
     </Dialog>
