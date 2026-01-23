@@ -214,6 +214,10 @@ export async function syncHubSpot(userId: string): Promise<number> {
 
       const category = determineCategory(lastActivityDate, hasUnrepliedInbound, null, null)
 
+      // Construct HubSpot URL for this contact
+      const portalId = process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID || '2592247'
+      const hubspotUrl = `https://app.hubspot.com/contacts/${portalId}/record/0-1/${contact.id}`
+
       if (existing.length > 0) {
         // Update existing account
         await db.update(accounts)
@@ -224,6 +228,7 @@ export async function syncHubSpot(userId: string): Promise<number> {
             phone: contact.properties.phone,
             category,
             lastTouchDate: lastActivityDate,
+            hubspotUrl,
             updatedAt: new Date(),
           })
           .where(eq(accounts.hubspotId, contact.id))
@@ -233,6 +238,7 @@ export async function syncHubSpot(userId: string): Promise<number> {
           id: generateId(),
           userId,
           hubspotId: contact.id,
+          hubspotUrl,
           name,
           email: contact.properties.email,
           company: contact.properties.company,

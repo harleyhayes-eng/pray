@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
       email: r.account?.email,
       phone: r.account?.phone,
       hubspotId: r.account?.hubspotId,
+      hubspotUrl: r.account?.hubspotUrl,
       dealValue: r.account?.dealValue,
       dealStage: r.account?.dealStage,
       hasDeal: !!(r.account?.dealValue || r.account?.dealStage),

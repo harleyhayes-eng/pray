@@ -68,6 +68,7 @@ interface ContactActivityModalProps {
     email?: string
     phone?: string
     hubspotId?: string
+    hubspotUrl?: string
     company?: string
     category?: AccountCategory
     daysSinceContact?: number
@@ -308,9 +309,9 @@ export function ContactActivityModal({
                 {contact.phone}
               </a>
             )}
-            {contact?.hubspotId && (
+            {contact?.hubspotUrl && (
               <a
-                href={`https://app.hubspot.com/contacts/${process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID}/record/${contact.hubspotId?.startsWith('lead-') ? '0-136' : '0-1'}/${contact.hubspotId?.replace('lead-', '')}`}
+                href={contact.hubspotUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="hover:underline flex items-center gap-1"

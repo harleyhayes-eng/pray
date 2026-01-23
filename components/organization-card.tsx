@@ -45,6 +45,7 @@ interface Contact {
   email?: string
   phone?: string
   hubspotId?: string
+  hubspotUrl?: string
   dealValue?: number
   dealStage?: string
   hasDeal?: boolean
@@ -444,10 +445,10 @@ function ContactRow({
             </a>
           </Button>
         )}
-        {contact.hubspotId && (
+        {contact.hubspotUrl && (
           <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
             <a
-              href={`https://app.hubspot.com/contacts/${process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID}/record/${contact.hubspotId?.startsWith('lead-') ? '0-136' : '0-1'}/${contact.hubspotId?.replace('lead-', '')}`}
+              href={contact.hubspotUrl}
               target="_blank"
               rel="noopener noreferrer"
               title="View in HubSpot"

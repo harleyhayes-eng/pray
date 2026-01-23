@@ -240,11 +240,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // If we found an existing account, update it with the hubspotId and return it
+    // If we found an existing account, update it with the hubspotId and URL
     if (existingAccount) {
       await db.update(accounts)
         .set({
           hubspotId,
+          hubspotUrl: hubspotUrl, // Store the original URL
           updatedAt: new Date(),
         })
         .where(eq(accounts.id, existingAccount.id))
@@ -280,6 +281,7 @@ export async function POST(request: NextRequest) {
       id: newAccountId,
       userId,
       hubspotId,
+      hubspotUrl: hubspotUrl, // Store the original URL
       name: accountName,
       company: company || null,
       email: email || null,
