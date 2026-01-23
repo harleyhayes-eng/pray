@@ -56,6 +56,7 @@ export const accounts = sqliteTable('accounts', {
   company: text('company'),
   phone: text('phone'),
   hubspotId: text('hubspot_id'),
+  hubspotCompanyId: text('hubspot_company_id'),
   hubspotUrl: text('hubspot_url'),
   linkedinUrl: text('linkedin_url'),
 
