@@ -21,6 +21,8 @@ import {
   X,
   Calendar,
   Loader2,
+  Link,
+  ExternalLink,
 } from 'lucide-react'
 
 interface Account {
@@ -52,6 +54,9 @@ export function AddTaskModal({ isOpen, onClose, onTaskCreated }: AddTaskModalPro
   const [dueDate, setDueDate] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [hubspotUrl, setHubspotUrl] = useState('')
+  const [isLoadingHubspot, setIsLoadingHubspot] = useState(false)
+  const [hubspotError, setHubspotError] = useState<string | null>(null)
 
   // Reset form when modal closes
   useEffect(() => {
@@ -63,8 +68,47 @@ export function AddTaskModal({ isOpen, onClose, onTaskCreated }: AddTaskModalPro
       setDescription('')
       setDueDate('')
       setError(null)
+      setHubspotUrl('')
+      setHubspotError(null)
     }
   }, [isOpen])
+
+  // Handle HubSpot URL paste/change
+  const handleHubspotUrlChange = async (url: string) => {
+    setHubspotUrl(url)
+    setHubspotError(null)
+
+    // Only process if it looks like a HubSpot URL
+    if (!url.includes('hubspot.com')) {
+      return
+    }
+
+    setIsLoadingHubspot(true)
+    try {
+      const res = await fetch('/api/accounts/from-hubspot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hubspotUrl: url }),
+      })
+
+      const data = await res.json()
+
+      if (!res.ok) {
+        setHubspotError(data.error || 'Failed to process HubSpot URL')
+        return
+      }
+
+      if (data.account) {
+        setSelectedAccount(data.account)
+        setSearchQuery('')
+        setSearchResults([])
+      }
+    } catch (e) {
+      setHubspotError('Failed to process HubSpot URL')
+    } finally {
+      setIsLoadingHubspot(false)
+    }
+  }
 
   // Debounced search
   useEffect(() => {
@@ -98,6 +142,8 @@ export function AddTaskModal({ isOpen, onClose, onTaskCreated }: AddTaskModalPro
   const handleClearAccount = () => {
     setSelectedAccount(null)
     setSearchQuery('')
+    setHubspotUrl('')
+    setHubspotError(null)
   }
 
   const handleSubmit = async () => {
@@ -154,6 +200,42 @@ export function AddTaskModal({ isOpen, onClose, onTaskCreated }: AddTaskModalPro
         </DialogHeader>
 
         <div className="space-y-4 py-4">
+          {/* HubSpot URL */}
+          <div className="space-y-2">
+            <Label htmlFor="hubspot-url">
+              <span className="flex items-center gap-2">
+                <ExternalLink className="h-4 w-4 text-orange-500" />
+                HubSpot URL
+              </span>
+            </Label>
+            <div className="relative">
+              <Link className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                id="hubspot-url"
+                placeholder="Paste HubSpot contact or lead URL..."
+                value={hubspotUrl}
+                onChange={(e) => handleHubspotUrlChange(e.target.value)}
+                className="pl-9"
+                disabled={!!selectedAccount}
+              />
+              {isLoadingHubspot && (
+                <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-orange-500" />
+              )}
+            </div>
+            {hubspotError && (
+              <p className="text-xs text-red-500">{hubspotError}</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Paste a HubSpot URL to auto-link or create an account
+            </p>
+          </div>
+
+          <div className="relative flex items-center">
+            <div className="flex-grow border-t border-muted"></div>
+            <span className="flex-shrink mx-4 text-xs text-muted-foreground">or search</span>
+            <div className="flex-grow border-t border-muted"></div>
+          </div>
+
           {/* Organization Search */}
           <div className="space-y-2">
             <Label htmlFor="org-search">Organization</Label>
