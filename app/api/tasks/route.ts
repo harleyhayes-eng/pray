@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, tasks, accounts, categoryHistory, generateId } from '@/lib/db'
-import { eq, and, desc } from 'drizzle-orm'
+import { eq, and, desc, or, isNull, lte } from 'drizzle-orm'
 import type { AccountCategory } from '@/lib/db/schema'
 
 // GET /api/tasks - List tasks by category
@@ -22,6 +22,10 @@ export async function GET(request: NextRequest) {
       conditions.push(eq(tasks.category, category as AccountCategory))
     }
 
+    // Only show tasks that are due today or earlier (or have no due date)
+    const today = new Date()
+    today.setHours(23, 59, 59, 999) // End of today
+
     const result = await db
       .select({
         task: tasks,
@@ -31,7 +35,8 @@ export async function GET(request: NextRequest) {
       .leftJoin(accounts, eq(tasks.accountId, accounts.id))
       .where(and(
         ...conditions,
-        eq(accounts.isIgnored, false) // Filter out archived/forgotten accounts
+        eq(accounts.isIgnored, false), // Filter out archived/forgotten accounts
+        or(isNull(tasks.dueDate), lte(tasks.dueDate, today)) // Only show if due date arrived or no due date
       ))
       .orderBy(desc(tasks.createdAt))
 
