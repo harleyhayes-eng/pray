@@ -1,9 +1,16 @@
 import OpenAI from 'openai'
 import type { SentimentType } from '@/lib/db/schema'
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-})
+// Lazy-load OpenAI client to avoid build-time errors when env var is not set
+let _openai: OpenAI | null = null
+function getOpenAI(): OpenAI {
+  if (!_openai) {
+    _openai = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+    })
+  }
+  return _openai
+}
 
 interface SentimentResult {
   sentiment: SentimentType
@@ -37,7 +44,7 @@ export async function analyzeSentiment(text: string): Promise<SentimentResult> {
   }
 
   try {
-    const response = await openai.chat.completions.create({
+    const response = await getOpenAI().chat.completions.create({
       model: 'gpt-4o-mini',
       messages: [
         { role: 'system', content: SENTIMENT_SYSTEM_PROMPT },
