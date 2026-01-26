@@ -28,6 +28,7 @@ import {
   Copy,
   ArrowRight,
 } from 'lucide-react'
+import { FollowUpModal } from '@/components/follow-up-modal'
 import type { AccountCategory, ActivitySource } from '@/lib/db/schema'
 
 export interface TaskCardProps {
@@ -49,7 +50,7 @@ export interface TaskCardProps {
   suggestedContentType?: string
   suggestedOutreach?: string
   // Callbacks
-  onComplete?: (id: string) => void
+  onComplete?: (id: string, followUpDate: Date) => void
   onMove?: (id: string, category: AccountCategory) => void
   onForget?: (accountId: string) => void
 }
@@ -76,11 +77,16 @@ export function TaskCard({
   onForget,
 }: TaskCardProps) {
   const [isCompleted, setIsCompleted] = useState(false)
+  const [showFollowUpModal, setShowFollowUpModal] = useState(false)
 
-  const handleComplete = () => {
+  const handleCompleteClick = () => {
+    setShowFollowUpModal(true)
+  }
+
+  const handleConfirmFollowUp = (followUpDate: Date) => {
     setIsCompleted(true)
     setTimeout(() => {
-      onComplete?.(id)
+      onComplete?.(id, followUpDate)
     }, 300)
   }
 
@@ -132,7 +138,7 @@ export function TaskCard({
         {/* Checkbox */}
         <Checkbox
           checked={isCompleted}
-          onCheckedChange={handleComplete}
+          onCheckedChange={handleCompleteClick}
           className="mt-1"
         />
 
@@ -239,7 +245,7 @@ export function TaskCard({
             variant="outline"
             size="sm"
             className="h-8"
-            onClick={handleComplete}
+            onClick={handleCompleteClick}
           >
             Complete
           </Button>
@@ -306,6 +312,14 @@ export function TaskCard({
           </DropdownMenu>
         </div>
       </div>
+
+      {/* Follow Up Modal */}
+      <FollowUpModal
+        open={showFollowUpModal}
+        onOpenChange={setShowFollowUpModal}
+        accountName={accountName}
+        onConfirm={handleConfirmFollowUp}
+      />
     </Card>
   )
 }

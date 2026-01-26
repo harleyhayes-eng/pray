@@ -58,8 +58,9 @@ export async function GET(request: NextRequest) {
         totalDealValue: number
         hasDeal: boolean
         totalTouchesCount: number
-        oldestDaysSinceContact: number
-        newestDaysSinceContact: number
+        oldestDaysSinceContact: number | null
+        newestDaysSinceContact: number | null
+        seenDealValues: Set<number>
       }>()
 
       for (const task of formattedTasks) {
@@ -72,15 +73,18 @@ export async function GET(request: NextRequest) {
             totalDealValue: 0,
             hasDeal: false,
             totalTouchesCount: 0,
-            oldestDaysSinceContact: 0,
-            newestDaysSinceContact: 999,
+            oldestDaysSinceContact: null as number | null,
+            newestDaysSinceContact: null as number | null,
+            seenDealValues: new Set(),
           })
         }
 
         const org = orgMap.get(company)!
         org.contacts.push(task)
 
-        if (task.dealValue) {
+        // Only count each unique deal value once per organization
+        if (task.dealValue && !org.seenDealValues.has(task.dealValue)) {
+          org.seenDealValues.add(task.dealValue)
           org.totalDealValue += task.dealValue
           org.hasDeal = true
         }
@@ -91,9 +95,17 @@ export async function GET(request: NextRequest) {
           org.totalTouchesCount += task.touchesCount
         }
 
-        if (task.daysSinceContact !== undefined && task.daysSinceContact !== null) {
-          org.oldestDaysSinceContact = Math.max(org.oldestDaysSinceContact, task.daysSinceContact)
-          org.newestDaysSinceContact = Math.min(org.newestDaysSinceContact, task.daysSinceContact)
+        if (task.daysSinceContact !== undefined && task.daysSinceContact !== null && task.daysSinceContact >= 0) {
+          if (org.oldestDaysSinceContact === null) {
+            org.oldestDaysSinceContact = task.daysSinceContact
+          } else {
+            org.oldestDaysSinceContact = Math.max(org.oldestDaysSinceContact, task.daysSinceContact)
+          }
+          if (org.newestDaysSinceContact === null) {
+            org.newestDaysSinceContact = task.daysSinceContact
+          } else {
+            org.newestDaysSinceContact = Math.min(org.newestDaysSinceContact, task.daysSinceContact)
+          }
         }
       }
 
@@ -195,10 +207,31 @@ export async function PATCH(request: NextRequest) {
         .where(eq(tasks.id, id))
 
       // Increment touches count and update last touch date
-      // Account will naturally re-appear in Fresh after threshold days
       if (task) {
         const [account] = await db.select().from(accounts).where(eq(accounts.id, task.accountId))
         const newTouchesCount = (account?.touchesCount || 0) + 1
+
+        // Use custom follow-up date from request, or fall back to category-based cadence
+        let nextFollowUpDate: Date
+        if (updates.followUpDate) {
+          nextFollowUpDate = new Date(updates.followUpDate)
+        } else {
+          // Default cadence: FIRE: 7 days, FRESH: 14 days, FORGOTTEN: 30 days
+          const cadenceDays: Record<string, number> = {
+            fire: 7,
+            fresh: 14,
+            forgotten: 30,
+            found: 14,
+            lost: 30,
+            flip: 14,
+          }
+          const daysUntilFollowUp = cadenceDays[task.category] || 14
+          nextFollowUpDate = new Date()
+          nextFollowUpDate.setDate(nextFollowUpDate.getDate() + daysUntilFollowUp)
+        }
+
+        // Calculate days until follow-up for description
+        const daysUntilFollowUp = Math.ceil((nextFollowUpDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
 
         await db.update(accounts)
           .set({
@@ -208,14 +241,37 @@ export async function PATCH(request: NextRequest) {
           })
           .where(eq(accounts.id, task.accountId))
 
+        // Create a new follow-up task scheduled for the future
+        const newFollowUpTask = {
+          id: generateId(),
+          userId,
+          accountId: task.accountId,
+          activityId: null,
+          category: task.category, // Keep the same category
+          title: `Follow up with ${account?.name || 'contact'}`,
+          description: `Scheduled follow-up (touch #${newTouchesCount + 1}) - ${daysUntilFollowUp} day${daysUntilFollowUp === 1 ? '' : 's'}`,
+          lastMessagePreview: task.lastMessagePreview,
+          source: 'cadence',
+          urgencyReason: null,
+          suggestedContentUrl: null,
+          suggestedContentTitle: null,
+          suggestedContentType: null,
+          suggestedOutreach: null,
+          dueDate: nextFollowUpDate,
+          daysSinceContact: 0,
+          status: 'pending' as const,
+        }
+
+        await db.insert(tasks).values(newFollowUpTask)
+
         // Record the category change in history
         await db.insert(categoryHistory).values({
           id: generateId(),
           accountId: task.accountId,
           userId,
           fromCategory: task.category,
-          toCategory: 'fresh',
-          reason: `Completed touch #${newTouchesCount}`,
+          toCategory: task.category,
+          reason: `Completed touch #${newTouchesCount}, next follow-up in ${daysUntilFollowUp} day${daysUntilFollowUp === 1 ? '' : 's'}`,
         })
       }
 

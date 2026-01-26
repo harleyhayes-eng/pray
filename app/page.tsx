@@ -78,6 +78,7 @@ function Dashboard() {
   const [showUndo, setShowUndo] = useState(false)
   const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState(false)
   const [customTasks, setCustomTasks] = useState<CustomTask[]>([])
+  const [lffItems, setLffItems] = useState<any[]>([])
 
   // Fetch custom tasks
   const fetchCustomTasks = useCallback(async () => {
@@ -94,27 +95,58 @@ function Dashboard() {
   const fetchData = useCallback(async () => {
     setIsLoading(true)
     try {
-      const [fireRes, freshRes, forgottenRes] = await Promise.all([
+      const [fireRes, freshRes, forgottenRes, lostRes, foundRes, flipRes] = await Promise.all([
         fetch('/api/tasks?category=fire&status=pending&groupBy=organization'),
         fetch('/api/tasks?category=fresh&status=pending&groupBy=organization'),
         fetch('/api/tasks?category=forgotten&status=pending&groupBy=organization'),
+        fetch('/api/tasks?category=lost&status=pending&groupBy=organization'),
+        fetch('/api/tasks?category=found&status=pending&groupBy=organization'),
+        fetch('/api/tasks?category=flip&status=pending&groupBy=organization'),
       ])
 
-      const [fireData, freshData, forgottenData] = await Promise.all([
+      const [fireData, freshData, forgottenData, lostData, foundData, flipData] = await Promise.all([
         fireRes.json(),
         freshRes.json(),
         forgottenRes.json(),
+        lostRes.json(),
+        foundRes.json(),
+        flipRes.json(),
       ])
 
       setFireOrgs(fireData.organizations || [])
       setFreshOrgs(freshData.organizations || [])
       setForgottenOrgs(forgottenData.organizations || [])
 
+      // Transform lost/found/flip data for the LFF component
+      const transformToLFF = (orgs: Organization[], sentimentCategory: 'lost' | 'found' | 'flip') =>
+        orgs.flatMap(org =>
+          org.contacts.map(contact => ({
+            id: contact.id,
+            accountId: contact.accountId,
+            accountName: contact.accountName,
+            company: org.company,
+            sentimentCategory,
+            responseText: contact.description || contact.title || 'No response text',
+            responseDate: new Date(),
+            suggestedStrategy: sentimentCategory === 'flip' ? contact.description : undefined,
+            confidenceScore: sentimentCategory === 'flip' ? 0.85 : undefined,
+          }))
+        )
+
+      const allLffItems = [
+        ...transformToLFF(lostData.organizations || [], 'lost'),
+        ...transformToLFF(foundData.organizations || [], 'found'),
+        ...transformToLFF(flipData.organizations || [], 'flip'),
+      ]
+      setLffItems(allLffItems)
+
+      const lffCount = (lostData.totalContacts || 0) + (foundData.totalContacts || 0) + (flipData.totalContacts || 0)
+
       setCounts({
         fire: fireData.totalContacts || 0,
         fresh: freshData.totalContacts || 0,
         forgotten: forgottenData.totalContacts || 0,
-        lff: 0,
+        lff: lffCount,
         fireOrgs: fireData.totalOrganizations || 0,
         freshOrgs: freshData.totalOrganizations || 0,
         forgottenOrgs: forgottenData.totalOrganizations || 0,
@@ -204,7 +236,7 @@ function Dashboard() {
     })).filter(org => org.contacts.length > 0))
   }
 
-  const handleComplete = async (id: string) => {
+  const handleComplete = async (id: string, followUpDate?: Date) => {
     // Find the contact to get name for undo message
     const allContacts = [...fireOrgs, ...freshOrgs, ...forgottenOrgs].flatMap(o => o.contacts)
     const contact = allContacts.find(c => c.id === id)
@@ -213,7 +245,11 @@ function Dashboard() {
       await fetch('/api/tasks', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, action: 'complete' }),
+        body: JSON.stringify({
+          id,
+          action: 'complete',
+          followUpDate: followUpDate?.toISOString(),
+        }),
       })
       removeFromOrgs(id)
       addUndoAction({
@@ -226,13 +262,17 @@ function Dashboard() {
     }
   }
 
-  const handleCompleteAll = async (ids: string[], orgName?: string) => {
+  const handleCompleteAll = async (ids: string[], orgName?: string, followUpDate?: Date) => {
     try {
       await Promise.all(ids.map(id =>
         fetch('/api/tasks', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id, action: 'complete' }),
+          body: JSON.stringify({
+            id,
+            action: 'complete',
+            followUpDate: followUpDate?.toISOString(),
+          }),
         })
       ))
       ids.forEach(id => removeFromOrgs(id))
@@ -482,7 +522,7 @@ function Dashboard() {
       case 'lff':
         return (
           <LostFoundFlipSection
-            items={[]}
+            items={lffItems}
             onComplete={handleComplete}
           />
         )

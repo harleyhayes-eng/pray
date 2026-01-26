@@ -45,12 +45,12 @@ interface ForgottenSectionProps {
   organizations: Organization[]
   totalContacts: number
   customTasks?: CustomTask[]
-  onComplete?: (id: string) => void
+  onComplete?: (id: string, followUpDate: Date) => void
   onMove?: (id: string, category: AccountCategory) => void
   onMoveAll?: (ids: string[], category: AccountCategory, fromCategory: AccountCategory, orgName: string) => void
   onForget?: (accountId: string) => void
   onForgetAllOrg?: (accountIds: string[], orgName: string) => void
-  onCompleteAll?: (ids: string[], orgName?: string) => void
+  onCompleteAll?: (ids: string[], orgName: string, followUpDate: Date) => void
   onReviveAll?: () => void
   onForgetAllSection?: () => void
   onUpdateStatus?: (id: string, status: AccountStatus) => void

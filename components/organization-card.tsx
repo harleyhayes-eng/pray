@@ -34,6 +34,7 @@ import {
 } from 'lucide-react'
 import type { AccountCategory, AccountStatus } from '@/lib/db/schema'
 import { ContactActivityModal } from '@/components/contact-activity-modal'
+import { FollowUpModal } from '@/components/follow-up-modal'
 
 interface Contact {
   id: string
@@ -70,12 +71,12 @@ export interface OrganizationCardProps {
   newestDaysSinceContact: number
   category: AccountCategory
   hubspotPortalId?: string
-  onComplete?: (id: string) => void
+  onComplete?: (id: string, followUpDate: Date) => void
   onMove?: (id: string, category: AccountCategory) => void
   onMoveAll?: (ids: string[], category: AccountCategory, fromCategory: AccountCategory, orgName: string) => void
   onForget?: (accountId: string) => void
   onForgetAll?: (accountIds: string[], orgName: string) => void
-  onCompleteAll?: (ids: string[], orgName: string) => void
+  onCompleteAll?: (ids: string[], orgName: string, followUpDate: Date) => void
   onUpdateStatus?: (id: string, status: AccountStatus) => void
 }
 
@@ -102,6 +103,11 @@ export function OrganizationCard({
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
 
+  // Follow-up modal state
+  const [showFollowUpModal, setShowFollowUpModal] = useState(false)
+  const [pendingCompleteId, setPendingCompleteId] = useState<string | null>(null)
+  const [isCompleteAll, setIsCompleteAll] = useState(false)
+
   // Get org status from first contact (they should all be the same for an org)
   const [orgStatus, setOrgStatus] = useState<AccountStatus>(
     contacts[0]?.accountStatus || 'prospect'
@@ -120,19 +126,34 @@ export function OrganizationCard({
     })
   }
 
-  const handleCompleteContact = (id: string) => {
-    setCompletedContacts(prev => new Set([...prev, id]))
-    setTimeout(() => {
-      onComplete?.(id)
-    }, 300)
+  const handleCompleteContactClick = (id: string) => {
+    setPendingCompleteId(id)
+    setIsCompleteAll(false)
+    setShowFollowUpModal(true)
   }
 
-  const handleCompleteAll = () => {
-    const ids = contacts.map(c => c.id)
-    setCompletedContacts(new Set(ids))
-    setTimeout(() => {
-      onCompleteAll?.(ids, company)
-    }, 300)
+  const handleCompleteAllClick = () => {
+    setIsCompleteAll(true)
+    setPendingCompleteId(null)
+    setShowFollowUpModal(true)
+  }
+
+  const handleConfirmFollowUp = (followUpDate: Date) => {
+    if (isCompleteAll) {
+      const ids = contacts.map(c => c.id)
+      setCompletedContacts(new Set(ids))
+      setTimeout(() => {
+        onCompleteAll?.(ids, company, followUpDate)
+      }, 300)
+    } else if (pendingCompleteId) {
+      setCompletedContacts(prev => new Set([...prev, pendingCompleteId]))
+      setTimeout(() => {
+        onComplete?.(pendingCompleteId, followUpDate)
+      }, 300)
+    }
+    setShowFollowUpModal(false)
+    setPendingCompleteId(null)
+    setIsCompleteAll(false)
   }
 
   const handleMoveAll = (toCategory: AccountCategory) => {
@@ -276,7 +297,7 @@ export function OrganizationCard({
               variant="outline"
               size="sm"
               className="h-8"
-              onClick={handleCompleteAll}
+              onClick={handleCompleteAllClick}
             >
               Complete All
             </Button>
@@ -347,7 +368,7 @@ export function OrganizationCard({
                 contact={contact}
                 category={category}
                 isCompleted={completedContacts.has(contact.id)}
-                onComplete={handleCompleteContact}
+                onComplete={handleCompleteContactClick}
                 onMove={onMove}
                 onForget={onForget}
                 onClick={() => handleContactClick(contact)}
@@ -372,6 +393,20 @@ export function OrganizationCard({
           touchesCount: selectedContact.touchesCount || totalTouchesCount,
           hasDeal: selectedContact.hasDeal || hasDeal,
         } : null}
+      />
+
+      {/* Follow Up Modal */}
+      <FollowUpModal
+        open={showFollowUpModal}
+        onOpenChange={(open) => {
+          setShowFollowUpModal(open)
+          if (!open) {
+            setPendingCompleteId(null)
+            setIsCompleteAll(false)
+          }
+        }}
+        accountName={isCompleteAll ? `all ${contacts.length} contacts at ${company}` : (pendingCompleteId ? contacts.find(c => c.id === pendingCompleteId)?.accountName || company : company)}
+        onConfirm={handleConfirmFollowUp}
       />
     </Card>
   )
