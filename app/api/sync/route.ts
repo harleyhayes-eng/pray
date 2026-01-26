@@ -4,6 +4,7 @@ import { eq, and } from 'drizzle-orm'
 import { syncHubSpot } from '@/lib/integrations/hubspot'
 import { syncGmail } from '@/lib/integrations/gmail'
 import { syncIMessages } from '@/lib/integrations/imessage'
+import { generateTasks } from '@/lib/categorization'
 import type { ActivitySource } from '@/lib/db/schema'
 import { requireAuth } from '@/lib/auth-helpers'
 
@@ -71,7 +72,11 @@ export async function POST(request: NextRequest) {
           })
           .where(and(eq(syncStatus.userId, userId), eq(syncStatus.source, src)))
 
-        results[src] = { success: true, count }
+        // Generate tasks for any new activities
+        const tasksCreated = await generateTasks(userId)
+        console.log(`Generated ${tasksCreated} tasks after ${src} sync`)
+
+        results[src] = { success: true, count, tasksCreated }
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : 'Unknown error'
 

@@ -165,6 +165,33 @@ function Dashboard() {
     fetchCustomTasks()
   }, [fetchData, fetchCustomTasks])
 
+  // Auto-sync emails every 5 minutes
+  useEffect(() => {
+    const syncEmails = async () => {
+      try {
+        console.log('Auto-syncing emails...')
+        await fetch('/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: 'email' }),
+        })
+        // Refresh data after sync
+        fetchData()
+        fetchCustomTasks()
+      } catch (error) {
+        console.error('Auto-sync error:', error)
+      }
+    }
+
+    // Sync on initial load
+    syncEmails()
+
+    // Then sync every 30 minutes
+    const interval = setInterval(syncEmails, 30 * 60 * 1000)
+
+    return () => clearInterval(interval)
+  }, [fetchData, fetchCustomTasks])
+
   // Show undo toast when action is added
   useEffect(() => {
     if (undoStack.length > 0) {

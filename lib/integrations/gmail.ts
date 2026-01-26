@@ -1,6 +1,7 @@
 import { db, accounts, activities, authAccounts, generateId } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
 import { getDaysSince } from '@/lib/utils'
+import { analyzeSentiment } from '@/lib/ai/sentiment'
 
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1'
 
@@ -296,6 +297,23 @@ export async function syncGmail(userId: string): Promise<number> {
             ? decodeBody(message.payload.parts[0].body.data)
             : ''
 
+        // Run sentiment analysis on inbound emails
+        let sentiment: 'positive' | 'negative' | 'neutral' | null = null
+        let sentimentScore: number | null = null
+        let suggestedCategory: 'found' | 'lost' | 'flip' | null = null
+
+        if (isInbound && (body || message.snippet)) {
+          try {
+            const analysis = await analyzeSentiment(body || message.snippet)
+            sentiment = analysis.sentiment
+            sentimentScore = analysis.score
+            suggestedCategory = analysis.suggestedCategory
+            console.log(`Sentiment for ${contactEmail}: ${sentiment} (${suggestedCategory})`)
+          } catch (error) {
+            console.error('Sentiment analysis error:', error)
+          }
+        }
+
         await db.insert(activities).values({
           id: generateId(),
           accountId: account[0].id,
@@ -311,10 +329,21 @@ export async function syncGmail(userId: string): Promise<number> {
           activityDate: date,
           isUnread: message.labelIds?.includes('UNREAD'),
           needsResponse,
+          sentiment,
+          sentimentScore,
         })
 
-        // Update account category if there's an unreplied inbound message
-        if (needsResponse && getDaysSince(date) >= 1) {
+        // Update account category based on sentiment or unreplied status
+        if (isInbound && suggestedCategory) {
+          // Inbound email with sentiment - categorize as found/lost/flip
+          await db.update(accounts)
+            .set({
+              category: suggestedCategory,
+              updatedAt: new Date(),
+            })
+            .where(eq(accounts.id, account[0].id))
+        } else if (needsResponse && getDaysSince(date) >= 1) {
+          // Unreplied inbound message older than 1 day - mark as fire
           await db.update(accounts)
             .set({
               category: 'fire',
