@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { signIn, signOut, useSession } from 'next-auth/react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -25,6 +26,7 @@ interface SyncStatusData {
 }
 
 export default function SettingsPage() {
+  const { data: session, status } = useSession()
   const [darkMode, setDarkMode] = useState(false)
   const [freshThreshold, setFreshThreshold] = useState(14)
   const [forgottenThreshold, setForgottenThreshold] = useState(30)
@@ -34,14 +36,16 @@ export default function SettingsPage() {
   const [syncStatuses, setSyncStatuses] = useState<SyncStatusData[]>([])
   const [isSyncing, setIsSyncing] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [gmailConnected, setGmailConnected] = useState(false)
 
-  // Check if Gmail is connected via sync status
+  // Check if Gmail is connected via sync status or session
   const emailSyncStatus = syncStatuses.find(s => s.source === 'email')
-  const isGmailConnected = emailSyncStatus?.isConnected ?? false
+  const isGmailConnected = gmailConnected || emailSyncStatus?.isConnected || false
 
-  // Fetch sync statuses on mount
+  // Fetch sync statuses and Gmail connection status on mount
   useEffect(() => {
     fetchSyncStatuses()
+    checkGmailConnection()
   }, [])
 
   const fetchSyncStatuses = async () => {
@@ -58,22 +62,31 @@ export default function SettingsPage() {
     }
   }
 
+  const checkGmailConnection = async () => {
+    try {
+      const response = await fetch('/api/gmail/status')
+      if (response.ok) {
+        const data = await response.json()
+        setGmailConnected(data.connected)
+      }
+    } catch (error) {
+      console.error('Failed to check Gmail connection:', error)
+    }
+  }
+
   const getSyncStatus = (source: string): SyncStatusData | undefined => {
     return syncStatuses.find(s => s.source === source)
   }
 
   const handleConnectGmail = () => {
-    // Redirect to Nylas OAuth flow
-    window.location.href = '/api/auth/nylas'
+    // Use NextAuth to sign in with Google
+    signIn('google', { callbackUrl: '/settings?connected=gmail' })
   }
 
   const handleDisconnectGmail = async () => {
     try {
-      await fetch('/api/auth/nylas', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'disconnect' }),
-      })
+      await fetch('/api/gmail/disconnect', { method: 'POST' })
+      setGmailConnected(false)
       await fetchSyncStatuses()
     } catch (error) {
       console.error('Failed to disconnect:', error)
@@ -83,6 +96,11 @@ export default function SettingsPage() {
   const handleSync = async (source: string) => {
     setIsSyncing(source)
     try {
+      // For email sync, first ensure tokens are stored in DB
+      if (source === 'email') {
+        await fetch('/api/gmail/connect', { method: 'POST' })
+      }
+
       const response = await fetch('/api/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -90,6 +108,7 @@ export default function SettingsPage() {
       })
       if (response.ok) {
         await fetchSyncStatuses()
+        await checkGmailConnection()
       }
     } catch (error) {
       console.error('Sync failed:', error)

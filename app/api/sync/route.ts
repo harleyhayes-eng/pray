@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, syncStatus, generateId } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
 import { syncHubSpot } from '@/lib/integrations/hubspot'
-import { syncNylasEmail, syncNylasCalendar } from '@/lib/integrations/nylas'
+import { syncGmail } from '@/lib/integrations/gmail'
 import { syncIMessages } from '@/lib/integrations/imessage'
 import type { ActivitySource } from '@/lib/db/schema'
 
@@ -46,22 +46,8 @@ export async function POST(request: NextRequest) {
             count = await syncHubSpot(userId)
             break
           case 'email':
-            // Get grant ID from sync status (stored in syncCursor)
-            const emailStatus = existingStatus[0]
-            if (!emailStatus?.syncCursor) {
-              throw new Error('Gmail not connected. Please connect via Settings.')
-            }
-            count = await syncNylasEmail(userId, emailStatus.syncCursor)
-            break
-          case 'calendar':
-            // Get grant ID from email sync status (same Nylas grant)
-            const calEmailStatus = await db.select()
-              .from(syncStatus)
-              .where(and(eq(syncStatus.userId, userId), eq(syncStatus.source, 'email')))
-            if (!calEmailStatus[0]?.syncCursor) {
-              throw new Error('Gmail not connected. Please connect via Settings first.')
-            }
-            count = await syncNylasCalendar(userId, calEmailStatus[0].syncCursor)
+            // Use Google OAuth tokens from authAccounts table
+            count = await syncGmail(userId)
             break
           case 'sms':
             // Sync iMessages from local Mac Messages database
