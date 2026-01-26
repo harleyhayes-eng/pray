@@ -3,12 +3,15 @@ import { db } from '@/lib/db'
 import { customTasks, accounts } from '@/lib/db/schema'
 import { eq, and, ne } from 'drizzle-orm'
 import { v4 as uuid } from 'uuid'
-
-const DEMO_USER_ID = 'demo-user'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // GET /api/custom-tasks - List all pending custom tasks
 export async function GET() {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const tasks = await db
       .select({
         id: customTasks.id,
@@ -25,7 +28,7 @@ export async function GET() {
       .from(customTasks)
       .leftJoin(accounts, eq(customTasks.accountId, accounts.id))
       .where(and(
-        eq(customTasks.userId, DEMO_USER_ID),
+        eq(customTasks.userId, userId),
         eq(customTasks.status, 'pending')
       ))
       .orderBy(customTasks.dueDate)
@@ -40,6 +43,10 @@ export async function GET() {
 // POST /api/custom-tasks - Create a new custom task
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const body = await request.json()
     const { accountId, priority, description, dueDate } = body
 
@@ -61,7 +68,7 @@ export async function POST(request: NextRequest) {
     const newTask = {
       id: uuid(),
       accountId,
-      userId: DEMO_USER_ID,
+      userId,
       priority: priority as 'fire' | 'fresh' | 'forgotten',
       description,
       dueDate: new Date(dueDate),

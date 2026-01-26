@@ -79,6 +79,8 @@ function Dashboard() {
   const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState(false)
   const [customTasks, setCustomTasks] = useState<CustomTask[]>([])
   const [lffItems, setLffItems] = useState<any[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [isSearchOpen, setIsSearchOpen] = useState(false)
 
   // Fetch custom tasks
   const fetchCustomTasks = useCallback(async () => {
@@ -235,6 +237,33 @@ function Dashboard() {
       contacts: org.contacts.filter(c => c.id !== id)
     })).filter(org => org.contacts.length > 0))
   }
+
+  // Filter organizations by search query
+  const filterOrgs = (orgs: Organization[]) => {
+    if (!searchQuery.trim()) return orgs
+    const query = searchQuery.toLowerCase()
+    return orgs
+      .map(org => ({
+        ...org,
+        contacts: org.contacts.filter(c =>
+          c.accountName.toLowerCase().includes(query) ||
+          org.company.toLowerCase().includes(query) ||
+          c.email?.toLowerCase().includes(query) ||
+          c.title?.toLowerCase().includes(query)
+        )
+      }))
+      .filter(org => org.contacts.length > 0)
+  }
+
+  const filteredFireOrgs = filterOrgs(fireOrgs)
+  const filteredFreshOrgs = filterOrgs(freshOrgs)
+  const filteredForgottenOrgs = filterOrgs(forgottenOrgs)
+  const filteredLffItems = searchQuery.trim()
+    ? lffItems.filter(item =>
+        item.accountName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        item.company?.toLowerCase().includes(searchQuery.toLowerCase())
+      )
+    : lffItems
 
   const handleComplete = async (id: string, followUpDate?: Date) => {
     // Find the contact to get name for undo message
@@ -471,7 +500,7 @@ function Dashboard() {
       case 'fire':
         return (
           <FireSection
-            organizations={fireOrgs}
+            organizations={filteredFireOrgs}
             totalContacts={counts.fire}
             customTasks={fireCustomTasks}
             onComplete={handleComplete}
@@ -488,7 +517,7 @@ function Dashboard() {
       case 'fresh':
         return (
           <FreshSection
-            organizations={freshOrgs}
+            organizations={filteredFreshOrgs}
             totalContacts={counts.fresh}
             customTasks={freshCustomTasks}
             onComplete={handleComplete}
@@ -505,7 +534,7 @@ function Dashboard() {
       case 'forgotten':
         return (
           <ForgottenSection
-            organizations={forgottenOrgs}
+            organizations={filteredForgottenOrgs}
             totalContacts={counts.forgotten}
             customTasks={forgottenCustomTasks}
             onComplete={handleComplete}
@@ -522,7 +551,7 @@ function Dashboard() {
       case 'lff':
         return (
           <LostFoundFlipSection
-            items={lffItems}
+            items={filteredLffItems}
             onComplete={handleComplete}
           />
         )
@@ -531,7 +560,7 @@ function Dashboard() {
         return (
           <div className="space-y-12">
             <FireSection
-              organizations={fireOrgs}
+              organizations={filteredFireOrgs}
               totalContacts={counts.fire}
               customTasks={fireCustomTasks}
               onComplete={handleComplete}
@@ -544,7 +573,7 @@ function Dashboard() {
               onCompleteCustomTask={handleCompleteCustomTask}
             />
             <FreshSection
-              organizations={freshOrgs}
+              organizations={filteredFreshOrgs}
               totalContacts={counts.fresh}
               customTasks={freshCustomTasks}
               onComplete={handleComplete}
@@ -557,7 +586,7 @@ function Dashboard() {
               onCompleteCustomTask={handleCompleteCustomTask}
             />
             <ForgottenSection
-              organizations={forgottenOrgs}
+              organizations={filteredForgottenOrgs}
               totalContacts={counts.forgotten}
               customTasks={forgottenCustomTasks}
               onComplete={handleComplete}
@@ -594,9 +623,34 @@ function Dashboard() {
 
           <div className="flex items-center gap-3">
             {/* Search */}
-            <Button variant="outline" size="icon">
-              <Search className="h-4 w-4" />
-            </Button>
+            <div className="relative flex items-center">
+              {isSearchOpen ? (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="Search contacts, companies..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-64 px-3 py-2 text-sm border rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    autoFocus
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => {
+                      setIsSearchOpen(false)
+                      setSearchQuery('')
+                    }}
+                  >
+                    <span className="text-lg">&times;</span>
+                  </Button>
+                </div>
+              ) : (
+                <Button variant="outline" size="icon" onClick={() => setIsSearchOpen(true)}>
+                  <Search className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
 
             {/* Notifications */}
             <Button variant="outline" size="icon" className="relative">

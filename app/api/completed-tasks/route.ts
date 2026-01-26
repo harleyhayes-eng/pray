@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, tasks, accounts } from '@/lib/db'
 import { customTasks } from '@/lib/db/schema'
 import { eq, and, desc } from 'drizzle-orm'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // GET /api/completed-tasks - List all completed tasks (regular + custom)
 export async function GET(request: NextRequest) {
   try {
-    const userId = 'demo-user'
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
 
     // Fetch completed regular tasks (exclude archived/ignored accounts)
     const regularTasks = await db

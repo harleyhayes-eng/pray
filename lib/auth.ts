@@ -192,61 +192,17 @@ export const authOptions: NextAuthOptions = {
     },
   ],
   callbacks: {
-    async signIn({ account }) {
-      console.log('signIn callback called with account:', account?.provider, 'has access_token:', !!account?.access_token)
-
-      // Store tokens for demo-user when signing in with Google
-      if (account?.provider === 'google') {
-        const DEMO_USER_ID = 'demo-user'
-
-        try {
-          // Check if Google account already exists for demo-user
-          const [existing] = await db.select()
-            .from(authAccountsTable)
-            .where(and(
-              eq(authAccountsTable.userId, DEMO_USER_ID),
-              eq(authAccountsTable.provider, 'google')
-            ))
-
-          console.log('Existing Google account:', existing?.id)
-
-          if (existing) {
-            // Update existing tokens
-            await db.update(authAccountsTable)
-              .set({
-                accessToken: account.access_token,
-                refreshToken: account.refresh_token || existing.refreshToken,
-                expiresAt: account.expires_at,
-                idToken: account.id_token,
-                scope: account.scope,
-              })
-              .where(eq(authAccountsTable.id, existing.id))
-            console.log('Updated existing Google account tokens')
-          } else {
-            // Create new auth account for demo-user
-            await db.insert(authAccountsTable).values({
-              id: generateId(),
-              userId: DEMO_USER_ID,
-              type: account.type || 'oauth',
-              provider: 'google',
-              providerAccountId: account.providerAccountId || 'unknown',
-              refreshToken: account.refresh_token,
-              accessToken: account.access_token,
-              expiresAt: account.expires_at,
-              tokenType: account.token_type,
-              scope: account.scope,
-              idToken: account.id_token,
-            })
-            console.log('Created new Google account for demo-user')
-          }
-        } catch (error) {
-          console.error('Error storing Google tokens:', error)
-        }
-      }
+    async signIn({ user, account }) {
+      // The adapter handles creating/updating users and linking accounts
+      // This callback just needs to return true to allow sign-in
+      console.log('signIn callback:', account?.provider, 'user:', user?.email)
       return true
     },
-    async jwt({ token, account }) {
-      // Persist the OAuth access_token to the token
+    async jwt({ token, user, account }) {
+      // On initial sign-in, add user ID and OAuth tokens to JWT
+      if (user) {
+        token.userId = user.id
+      }
       if (account) {
         token.accessToken = account.access_token
         token.refreshToken = account.refresh_token
@@ -255,9 +211,13 @@ export const authOptions: NextAuthOptions = {
       return token
     },
     async session({ session, token }) {
-      // Send properties to the client
+      // Expose user.id and tokens in the session
       return {
         ...session,
+        user: {
+          ...session.user,
+          id: token.userId as string,
+        },
         accessToken: token.accessToken,
         provider: token.provider,
       }

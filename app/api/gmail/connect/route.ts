@@ -3,12 +3,15 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { db, authAccounts, generateId } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
-
-const DEMO_USER_ID = 'demo-user'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // POST /api/gmail/connect - Store tokens from session to database
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const session = await getServerSession(authOptions) as any
 
     if (!session?.accessToken) {
@@ -18,11 +21,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check if Google account already exists for demo-user
+    // Check if Google account already exists for user
     const [existing] = await db.select()
       .from(authAccounts)
       .where(and(
-        eq(authAccounts.userId, DEMO_USER_ID),
+        eq(authAccounts.userId, userId),
         eq(authAccounts.provider, 'google')
       ))
 
@@ -34,10 +37,10 @@ export async function POST(request: NextRequest) {
         })
         .where(eq(authAccounts.id, existing.id))
     } else {
-      // Create new auth account for demo-user
+      // Create new auth account for user
       await db.insert(authAccounts).values({
         id: generateId(),
-        userId: DEMO_USER_ID,
+        userId,
         type: 'oauth',
         provider: 'google',
         providerAccountId: session.user?.email || 'unknown',

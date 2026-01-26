@@ -25,6 +25,12 @@ interface SyncStatusData {
   isConnected: boolean
 }
 
+interface HubSpotStatus {
+  connected: boolean
+  portalId: string | null
+  isExpired?: boolean
+}
+
 export default function SettingsPage() {
   const { data: session, status } = useSession()
   const [darkMode, setDarkMode] = useState(false)
@@ -37,15 +43,17 @@ export default function SettingsPage() {
   const [isSyncing, setIsSyncing] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [gmailConnected, setGmailConnected] = useState(false)
+  const [hubspotStatus, setHubspotStatus] = useState<HubSpotStatus>({ connected: false, portalId: null })
 
   // Check if Gmail is connected via sync status or session
   const emailSyncStatus = syncStatuses.find(s => s.source === 'email')
   const isGmailConnected = gmailConnected || emailSyncStatus?.isConnected || false
 
-  // Fetch sync statuses and Gmail connection status on mount
+  // Fetch sync statuses and connection statuses on mount
   useEffect(() => {
     fetchSyncStatuses()
     checkGmailConnection()
+    checkHubspotConnection()
   }, [])
 
   const fetchSyncStatuses = async () => {
@@ -71,6 +79,36 @@ export default function SettingsPage() {
       }
     } catch (error) {
       console.error('Failed to check Gmail connection:', error)
+    }
+  }
+
+  const checkHubspotConnection = async () => {
+    try {
+      const response = await fetch('/api/hubspot/status')
+      if (response.ok) {
+        const data = await response.json()
+        setHubspotStatus({
+          connected: data.connected,
+          portalId: data.portalId,
+          isExpired: data.isExpired,
+        })
+      }
+    } catch (error) {
+      console.error('Failed to check HubSpot connection:', error)
+    }
+  }
+
+  const handleConnectHubspot = () => {
+    window.location.href = '/api/hubspot/connect'
+  }
+
+  const handleDisconnectHubspot = async () => {
+    try {
+      await fetch('/api/hubspot/disconnect', { method: 'POST' })
+      setHubspotStatus({ connected: false, portalId: null })
+      await fetchSyncStatuses()
+    } catch (error) {
+      console.error('Failed to disconnect HubSpot:', error)
     }
   }
 
@@ -121,9 +159,11 @@ export default function SettingsPage() {
     {
       id: 'hubspot',
       name: 'HubSpot',
-      description: 'Sync contacts, companies, deals, and activities',
+      description: hubspotStatus.connected && hubspotStatus.portalId
+        ? `Connected to Portal ${hubspotStatus.portalId}`
+        : 'Sync contacts, companies, deals, and activities',
       icon: '🟠',
-      isConnected: false,
+      isConnected: hubspotStatus.connected,
       syncSource: 'hubspot',
     },
     {
@@ -206,8 +246,46 @@ export default function SettingsPage() {
                         )}
                       </div>
                       <div className="flex items-center gap-3">
-                        {integration.id === 'google' ? (
-                          // Gmail integration with Nylas
+                        {integration.id === 'hubspot' ? (
+                          // HubSpot integration
+                          isLoading ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : integration.isConnected ? (
+                            <>
+                              <Badge variant="default" className="bg-found-primary">
+                                <Check className="h-3 w-3 mr-1" />
+                                Connected
+                              </Badge>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => handleSync('hubspot')}
+                                disabled={isSyncing === 'hubspot'}
+                              >
+                                {isSyncing === 'hubspot' ? (
+                                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="h-4 w-4 mr-1" />
+                                )}
+                                Sync
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-destructive"
+                                onClick={handleDisconnectHubspot}
+                              >
+                                <X className="h-4 w-4 mr-1" />
+                                Disconnect
+                              </Button>
+                            </>
+                          ) : (
+                            <Button onClick={handleConnectHubspot}>
+                              Connect HubSpot
+                            </Button>
+                          )
+                        ) : integration.id === 'google' ? (
+                          // Gmail integration
                           isLoading ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
                           ) : integration.isConnected ? (

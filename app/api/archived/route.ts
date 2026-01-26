@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, accounts } from '@/lib/db'
 import { eq, and, desc } from 'drizzle-orm'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // GET /api/archived - List all archived (forgotten) accounts
 export async function GET(request: NextRequest) {
   try {
-    const userId = 'demo-user'
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
 
     const archivedAccounts = await db
       .select()

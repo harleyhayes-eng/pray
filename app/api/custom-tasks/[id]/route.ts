@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { customTasks } from '@/lib/db/schema'
 import { eq, and } from 'drizzle-orm'
-
-const DEMO_USER_ID = 'demo-user'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // PATCH /api/custom-tasks/[id] - Update task (mark complete)
 export async function PATCH(
@@ -11,6 +10,10 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const { id } = await params
     const body = await request.json()
     const { status } = body
@@ -25,7 +28,7 @@ export async function PATCH(
         })
         .where(and(
           eq(customTasks.id, id),
-          eq(customTasks.userId, DEMO_USER_ID)
+          eq(customTasks.userId, userId)
         ))
     }
 
@@ -42,13 +45,17 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const { id } = await params
 
     await db
       .delete(customTasks)
       .where(and(
         eq(customTasks.id, id),
-        eq(customTasks.userId, DEMO_USER_ID)
+        eq(customTasks.userId, userId)
       ))
 
     return NextResponse.json({ success: true })

@@ -1,15 +1,18 @@
 import { NextResponse } from 'next/server'
 import { db, authAccounts, syncStatus } from '@/lib/db'
 import { eq, and } from 'drizzle-orm'
-
-const DEMO_USER_ID = 'demo-user'
+import { requireAuth } from '@/lib/auth-helpers'
 
 export async function POST() {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     // Remove the Google auth account tokens
     await db.delete(authAccounts)
       .where(and(
-        eq(authAccounts.userId, DEMO_USER_ID),
+        eq(authAccounts.userId, userId),
         eq(authAccounts.provider, 'google')
       ))
 
@@ -20,7 +23,7 @@ export async function POST() {
         updatedAt: new Date(),
       })
       .where(and(
-        eq(syncStatus.userId, DEMO_USER_ID),
+        eq(syncStatus.userId, userId),
         eq(syncStatus.source, 'email')
       ))
 

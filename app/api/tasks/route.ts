@@ -2,16 +2,19 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db, tasks, accounts, categoryHistory, generateId } from '@/lib/db'
 import { eq, and, desc, or, isNull, lte } from 'drizzle-orm'
 import type { AccountCategory } from '@/lib/db/schema'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // GET /api/tasks - List tasks by category
 export async function GET(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const searchParams = request.nextUrl.searchParams
     const category = searchParams.get('category')
     const status = searchParams.get('status') || 'pending'
     const groupBy = searchParams.get('groupBy') // 'organization' or null
-
-    const userId = 'demo-user'
 
     let conditions = [
       eq(tasks.userId, userId),
@@ -148,8 +151,11 @@ export async function GET(request: NextRequest) {
 // POST /api/tasks - Create a new task
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const body = await request.json()
-    const userId = 'demo-user'
 
     const newTask = {
       id: generateId(),
@@ -186,9 +192,12 @@ export async function POST(request: NextRequest) {
 // PATCH /api/tasks - Update a task (complete, move category, etc.)
 export async function PATCH(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const body = await request.json()
     const { id, action, ...updates } = body
-    const userId = 'demo-user'
 
     if (!id) {
       return NextResponse.json(
@@ -256,7 +265,7 @@ export async function PATCH(request: NextRequest) {
           title: `Follow up with ${account?.name || 'contact'}`,
           description: `Scheduled follow-up (touch #${newTouchesCount + 1}) - ${daysUntilFollowUp} day${daysUntilFollowUp === 1 ? '' : 's'}`,
           lastMessagePreview: task.lastMessagePreview,
-          source: 'cadence',
+          source: null, // Cadence-based follow-up, no specific source
           urgencyReason: null,
           suggestedContentUrl: null,
           suggestedContentTitle: null,

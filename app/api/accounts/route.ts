@@ -1,16 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, accounts, generateId } from '@/lib/db'
 import { eq, and, desc, type SQL } from 'drizzle-orm'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // GET /api/accounts - List all accounts
 export async function GET(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const searchParams = request.nextUrl.searchParams
     const category = searchParams.get('category')
     const includeIgnored = searchParams.get('includeIgnored') === 'true'
-
-    // For now, use a demo user ID
-    const userId = 'demo-user'
 
     // Build conditions array
     const conditions: SQL<unknown>[] = [eq(accounts.userId, userId)]
@@ -41,8 +43,11 @@ export async function GET(request: NextRequest) {
 // POST /api/accounts - Create a new account
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const body = await request.json()
-    const userId = 'demo-user'
 
     const newAccount = {
       id: generateId(),

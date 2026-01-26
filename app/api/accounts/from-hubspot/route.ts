@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, accounts, generateId } from '@/lib/db'
 import { eq, or, like } from 'drizzle-orm'
+import { requireAuth } from '@/lib/auth-helpers'
 
 const HUBSPOT_API_BASE = 'https://api.hubapi.com'
 
@@ -107,8 +108,11 @@ async function fetchHubSpotLead(leadId: string, accessToken: string) {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const { hubspotUrl } = await request.json()
-    const userId = 'demo-user'
 
     if (!hubspotUrl) {
       return NextResponse.json(

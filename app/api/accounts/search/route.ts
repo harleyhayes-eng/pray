@@ -3,12 +3,15 @@ import { db } from '@/lib/db'
 import { accounts } from '@/lib/db/schema'
 import { eq, like, or, and } from 'drizzle-orm'
 import { sql } from 'drizzle-orm'
-
-const DEMO_USER_ID = 'demo-user'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // GET /api/accounts/search?q=query - Search accounts by name or company
 export async function GET(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const searchParams = request.nextUrl.searchParams
     const query = searchParams.get('q')
 
@@ -27,7 +30,7 @@ export async function GET(request: NextRequest) {
       })
       .from(accounts)
       .where(and(
-        eq(accounts.userId, DEMO_USER_ID),
+        eq(accounts.userId, userId),
         eq(accounts.isIgnored, false),
         or(
           like(accounts.name, searchPattern),

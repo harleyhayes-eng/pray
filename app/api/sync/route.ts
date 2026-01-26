@@ -5,13 +5,17 @@ import { syncHubSpot } from '@/lib/integrations/hubspot'
 import { syncGmail } from '@/lib/integrations/gmail'
 import { syncIMessages } from '@/lib/integrations/imessage'
 import type { ActivitySource } from '@/lib/db/schema'
+import { requireAuth } from '@/lib/auth-helpers'
 
 // POST /api/sync - Trigger sync for one or all sources
 export async function POST(request: NextRequest) {
   try {
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
+
     const body = await request.json()
     const source = body.source as ActivitySource | 'all'
-    const userId = 'demo-user'
 
     const results: Record<string, { success: boolean; error?: string; count?: number }> = {}
 
@@ -97,7 +101,9 @@ export async function POST(request: NextRequest) {
 // GET /api/sync - Get sync status for all sources
 export async function GET(request: NextRequest) {
   try {
-    const userId = 'demo-user'
+    const auth = await requireAuth()
+    if ('error' in auth) return auth.error
+    const { userId } = auth
 
     const statuses = await db.select()
       .from(syncStatus)

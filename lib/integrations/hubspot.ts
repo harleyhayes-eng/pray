@@ -1,4 +1,5 @@
 import { db, accounts, activities, generateId } from '@/lib/db'
+import { hubspotConnections } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
 import { getDaysSince } from '@/lib/utils'
 
@@ -42,17 +43,76 @@ interface HubSpotActivity {
   }
 }
 
-// Get access token from database (stored during OAuth)
-async function getAccessToken(userId: string): Promise<string | null> {
-  // In production, this would fetch from authAccounts table
-  // For now, use env variable for testing
-  return process.env.HUBSPOT_ACCESS_TOKEN || null
+// Get HubSpot connection for a user
+async function getHubSpotConnection(userId: string) {
+  const [connection] = await db.select()
+    .from(hubspotConnections)
+    .where(eq(hubspotConnections.userId, userId))
+  return connection || null
 }
 
-// Refresh token if expired
-async function refreshTokenIfNeeded(userId: string): Promise<string | null> {
-  // Implementation would check token expiry and refresh if needed
-  return getAccessToken(userId)
+// Refresh HubSpot token if expired
+async function refreshHubSpotToken(userId: string): Promise<string | null> {
+  const connection = await getHubSpotConnection(userId)
+  if (!connection) return null
+
+  const now = Math.floor(Date.now() / 1000)
+
+  // If token is not expired (with 5 minute buffer), return current token
+  if (connection.expiresAt > now + 300) {
+    return connection.accessToken
+  }
+
+  // Token is expired or about to expire, refresh it
+  try {
+    const response = await fetch('https://api.hubapi.com/oauth/v1/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: process.env.HUBSPOT_CLIENT_ID!,
+        client_secret: process.env.HUBSPOT_CLIENT_SECRET!,
+        refresh_token: connection.refreshToken,
+      }),
+    })
+
+    if (!response.ok) {
+      console.error('HubSpot token refresh failed:', await response.text())
+      return null
+    }
+
+    const tokens = await response.json()
+    const { access_token, refresh_token, expires_in } = tokens
+    const expiresAt = Math.floor(Date.now() / 1000) + expires_in
+
+    // Update tokens in database
+    await db.update(hubspotConnections)
+      .set({
+        accessToken: access_token,
+        refreshToken: refresh_token,
+        expiresAt,
+        updatedAt: new Date(),
+      })
+      .where(eq(hubspotConnections.userId, userId))
+
+    return access_token
+  } catch (error) {
+    console.error('Error refreshing HubSpot token:', error)
+    return null
+  }
+}
+
+// Get access token from database, refreshing if needed
+async function getAccessToken(userId: string): Promise<string | null> {
+  return refreshHubSpotToken(userId)
+}
+
+// Get portal ID for a user
+async function getPortalId(userId: string): Promise<string | null> {
+  const connection = await getHubSpotConnection(userId)
+  return connection?.portalId || null
 }
 
 // Fetch contacts from HubSpot
@@ -178,10 +238,16 @@ function determineCategory(
 
 // Main sync function
 export async function syncHubSpot(userId: string): Promise<number> {
-  const accessToken = await refreshTokenIfNeeded(userId)
+  const accessToken = await getAccessToken(userId)
 
   if (!accessToken) {
     throw new Error('HubSpot not connected. Please authenticate first.')
+  }
+
+  // Get portal ID for HubSpot URLs
+  const portalId = await getPortalId(userId)
+  if (!portalId) {
+    throw new Error('HubSpot portal ID not found.')
   }
 
   let syncedCount = 0
@@ -215,7 +281,6 @@ export async function syncHubSpot(userId: string): Promise<number> {
       const category = determineCategory(lastActivityDate, hasUnrepliedInbound, null, null)
 
       // Construct HubSpot URL for this contact
-      const portalId = process.env.NEXT_PUBLIC_HUBSPOT_PORTAL_ID || '2592247'
       const hubspotUrl = `https://app.hubspot.com/contacts/${portalId}/record/0-1/${contact.id}`
 
       if (existing.length > 0) {
