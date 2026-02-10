@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, tasks, accounts } from '@/lib/db'
-import { customTasks } from '@/lib/db/schema'
+import { customTasks, hubspotConnections } from '@/lib/db/schema'
 import { eq, and, desc } from 'drizzle-orm'
 import { requireAuth } from '@/lib/auth-helpers'
 
@@ -15,6 +15,7 @@ export async function GET(request: NextRequest) {
     const regularTasks = await db
       .select({
         id: tasks.id,
+        accountId: tasks.accountId,
         title: tasks.title,
         description: tasks.description,
         category: tasks.category,
@@ -22,6 +23,9 @@ export async function GET(request: NextRequest) {
         completedAt: tasks.completedAt,
         accountName: accounts.name,
         company: accounts.company,
+        hubspotId: accounts.hubspotId,
+        hubspotCompanyId: accounts.hubspotCompanyId,
+        emojiTags: accounts.emojiTags,
       })
       .from(tasks)
       .leftJoin(accounts, eq(tasks.accountId, accounts.id))
@@ -36,11 +40,15 @@ export async function GET(request: NextRequest) {
     const completedCustomTasks = await db
       .select({
         id: customTasks.id,
+        accountId: customTasks.accountId,
         description: customTasks.description,
         priority: customTasks.priority,
         completedAt: customTasks.completedAt,
         accountName: accounts.name,
         company: accounts.company,
+        hubspotId: accounts.hubspotId,
+        hubspotCompanyId: accounts.hubspotCompanyId,
+        emojiTags: accounts.emojiTags,
       })
       .from(customTasks)
       .leftJoin(accounts, eq(customTasks.accountId, accounts.id))
@@ -51,10 +59,28 @@ export async function GET(request: NextRequest) {
       ))
       .orderBy(desc(customTasks.completedAt))
 
+    // Get HubSpot portal ID for the user
+    const [hubspotConnection] = await db
+      .select({ portalId: hubspotConnections.portalId })
+      .from(hubspotConnections)
+      .where(eq(hubspotConnections.userId, userId))
+      .limit(1)
+
+    // Parse emoji tags helper
+    const parseEmojiTags = (tags: string | null): string[] => {
+      if (!tags) return []
+      try {
+        return JSON.parse(tags)
+      } catch {
+        return []
+      }
+    }
+
     // Combine and format both types
     const allCompletedTasks = [
       ...regularTasks.map(t => ({
         id: t.id,
+        accountId: t.accountId,
         accountName: t.accountName || 'Unknown',
         company: t.company || undefined,
         title: t.title || t.description || 'Completed task',
@@ -62,9 +88,13 @@ export async function GET(request: NextRequest) {
         source: t.source || undefined,
         completedAt: t.completedAt,
         type: 'regular' as const,
+        hubspotId: t.hubspotId || undefined,
+        hubspotCompanyId: t.hubspotCompanyId || undefined,
+        emojiTags: parseEmojiTags(t.emojiTags),
       })),
       ...completedCustomTasks.map(t => ({
         id: t.id,
+        accountId: t.accountId,
         accountName: t.accountName || 'Unknown',
         company: t.company || undefined,
         title: t.description || 'Completed task',
@@ -72,6 +102,9 @@ export async function GET(request: NextRequest) {
         source: 'manual' as const,
         completedAt: t.completedAt,
         type: 'custom' as const,
+        hubspotId: t.hubspotId || undefined,
+        hubspotCompanyId: t.hubspotCompanyId || undefined,
+        emojiTags: parseEmojiTags(t.emojiTags),
       })),
     ]
 
@@ -82,7 +115,10 @@ export async function GET(request: NextRequest) {
       return dateB - dateA
     })
 
-    return NextResponse.json({ tasks: allCompletedTasks })
+    return NextResponse.json({
+      tasks: allCompletedTasks,
+      hubspotPortalId: hubspotConnection?.portalId || null,
+    })
   } catch (error) {
     console.error('Error fetching completed tasks:', error)
     return NextResponse.json(

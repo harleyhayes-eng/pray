@@ -545,6 +545,30 @@ export default function SettingsPage() {
           </Card>
         </section>
 
+        {/* Account */}
+        <section>
+          <h2 className="text-xl font-semibold mb-4">Account</h2>
+          <Card>
+            <CardContent className="p-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-medium">{session?.user?.email}</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Signed in with Google
+                  </p>
+                </div>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => signOut({ callbackUrl: '/auth/signin' })}
+                >
+                  Sign Out
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </section>
+
         {/* Save button */}
         <div className="flex justify-end">
           <Button size="lg">

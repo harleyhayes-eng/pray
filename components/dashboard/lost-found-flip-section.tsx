@@ -1,6 +1,6 @@
 'use client'
 
-import { RefreshCw, CheckCircle, XCircle, RotateCcw } from 'lucide-react'
+import { RefreshCw, CheckCircle, XCircle, RotateCcw, Trash2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ interface LFFItem {
   id: string
   accountId: string
   accountName: string
+  email?: string
   company?: string
   sentimentCategory: SentimentCategory
   responseText: string
@@ -25,12 +26,14 @@ interface LostFoundFlipSectionProps {
   items: LFFItem[]
   onComplete?: (id: string) => void
   onRecategorize?: (id: string, category: SentimentCategory) => void
+  onDelete?: (id: string) => void
 }
 
 export function LostFoundFlipSection({
   items,
   onComplete,
   onRecategorize,
+  onDelete,
 }: LostFoundFlipSectionProps) {
   const foundItems = items.filter((i) => i.sentimentCategory === 'found')
   const lostItems = items.filter((i) => i.sentimentCategory === 'lost')
@@ -83,17 +86,22 @@ export function LostFoundFlipSection({
           />
 
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-2">
-              <h4 className="font-semibold">{item.accountName}</h4>
-              {item.company && (
-                <span className="text-sm text-muted-foreground">
-                  @ {item.company}
-                </span>
-              )}
-              {item.confidenceScore && (
-                <Badge variant="outline" className="text-xs">
-                  {Math.round(item.confidenceScore * 100)}% confidence
-                </Badge>
+            <div className="flex flex-col gap-1 mb-2">
+              <div className="flex items-center gap-2">
+                <h4 className="font-semibold">{item.accountName}</h4>
+                {item.company && (
+                  <span className="text-sm text-muted-foreground">
+                    @ {item.company}
+                  </span>
+                )}
+                {item.confidenceScore && (
+                  <Badge variant="outline" className="text-xs">
+                    {Math.round(item.confidenceScore * 100)}% confidence
+                  </Badge>
+                )}
+              </div>
+              {item.email && (
+                <span className="text-xs text-muted-foreground">{item.email}</span>
               )}
             </div>
 
@@ -103,16 +111,6 @@ export function LostFoundFlipSection({
                 &ldquo;{truncate(item.responseText, 200)}&rdquo;
               </p>
             </div>
-
-            {/* Suggested strategy for FLIP */}
-            {item.sentimentCategory === 'flip' && item.suggestedStrategy && (
-              <div className="bg-muted rounded-lg p-3 mb-2">
-                <p className="text-xs font-medium text-muted-foreground mb-1">
-                  Suggested strategy:
-                </p>
-                <p className="text-sm">{item.suggestedStrategy}</p>
-              </div>
-            )}
 
             {/* Recategorize buttons */}
             <div className="flex items-center gap-2">
@@ -150,6 +148,15 @@ export function LostFoundFlipSection({
                   Flip
                 </Button>
               )}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 text-xs text-destructive hover:text-destructive"
+                onClick={() => onDelete?.(item.id)}
+              >
+                <Trash2 className="h-3 w-3 mr-1" />
+                Delete
+              </Button>
             </div>
           </div>
         </div>

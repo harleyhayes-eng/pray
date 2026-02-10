@@ -57,8 +57,11 @@ export async function categorizeAccount(
   }
 
   // Check for FORGOTTEN conditions
+  // But NEVER mark accounts with deals as forgotten - they go to fire/fresh instead
+  const hasDeal = !!(account.dealStage || account.dealValue)
   const daysSinceContact = getDaysSince(account.lastTouchDate)
-  if (daysSinceContact >= config.forgottenThresholdDays) {
+
+  if (daysSinceContact >= config.forgottenThresholdDays && !hasDeal) {
     // Check if it was a single outreach with no response
     const outboundActivities = recentActivities.filter((a) => a.direction === 'outbound')
     const inboundActivities = recentActivities.filter((a) => a.direction === 'inbound')
@@ -77,6 +80,19 @@ export async function categorizeAccount(
       previousCategory,
       newCategory: 'forgotten',
       reason: `No contact for ${daysSinceContact} days`,
+    }
+  }
+
+  // Accounts with deals that haven't been touched in a while should be fire
+  if (hasDeal && daysSinceContact >= config.freshThresholdDays) {
+    const dealInfo = account.dealValue
+      ? `$${account.dealValue.toLocaleString()} deal`
+      : 'Active deal'
+    return {
+      accountId,
+      previousCategory,
+      newCategory: 'fire',
+      reason: `${dealInfo} needs attention - ${daysSinceContact} days since contact`,
     }
   }
 
@@ -150,12 +166,15 @@ function checkFireConditions(
     }
   }
 
-  // 2. Deals closing soon without recent activity
-  if (account.dealStage && account.dealValue) {
+  // 2. Deals (with stage OR value) without recent activity - these should never be forgotten
+  if (account.dealStage || account.dealValue) {
     const daysSinceContact = getDaysSince(account.lastTouchDate)
     if (daysSinceContact > 3) {
+      const dealInfo = account.dealValue
+        ? `$${account.dealValue.toLocaleString()} deal`
+        : 'Active deal'
       return {
-        reason: `Hot deal ($${account.dealValue.toLocaleString()}) with no contact for ${daysSinceContact} days`,
+        reason: `${dealInfo} with no contact for ${daysSinceContact} days`,
       }
     }
   }
@@ -202,6 +221,18 @@ export async function recategorizeAllAccounts(
           updatedAt: new Date(),
         })
         .where(eq(accounts.id, account.id))
+
+      // IMPORTANT: Also update all pending tasks for this account to match new category
+      // This prevents duplicates from appearing in multiple sections
+      await db.update(tasks)
+        .set({
+          category: result.newCategory,
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(tasks.accountId, account.id),
+          eq(tasks.status, 'pending')
+        ))
 
       results.push(result)
     }
@@ -274,17 +305,17 @@ export async function generateTasks(
 
       case 'found':
         taskTitle = 'Capitalize on positive response'
-        taskDescription = 'Positive sentiment detected. Schedule next steps.'
+        taskDescription = lastActivity?.snippet || 'Positive sentiment detected. Schedule next steps.'
         break
 
       case 'lost':
         taskTitle = 'Review lost opportunity'
-        taskDescription = 'Negative response received. Review and decide next steps.'
+        taskDescription = lastActivity?.snippet || 'Negative response received. Review and decide next steps.'
         break
 
       case 'flip':
         taskTitle = 'Opportunity to flip objection'
-        taskDescription = 'Soft objection detected. Craft response to address concerns.'
+        taskDescription = lastActivity?.snippet || 'Soft objection detected. Craft response to address concerns.'
         break
     }
 
@@ -320,4 +351,76 @@ function formatRelativeTime(date: Date | null): string {
   if (diffHours < 24) return `${diffHours} hours ago`
   if (diffDays === 1) return 'yesterday'
   return `${diffDays} days ago`
+}
+
+// Clean up duplicate pending tasks - keep only the most recent one per account
+export async function deduplicateTasks(userId: string): Promise<number> {
+  // Get all pending tasks grouped by accountId
+  const pendingTasks = await db.select()
+    .from(tasks)
+    .where(and(
+      eq(tasks.userId, userId),
+      eq(tasks.status, 'pending')
+    ))
+    .orderBy(desc(tasks.createdAt))
+
+  // Group by accountId
+  const tasksByAccount = new Map<string, (typeof pendingTasks)>()
+  for (const task of pendingTasks) {
+    const accountId = task.accountId
+    if (!tasksByAccount.has(accountId)) {
+      tasksByAccount.set(accountId, [])
+    }
+    tasksByAccount.get(accountId)!.push(task)
+  }
+
+  // Delete duplicates (keep only the most recent task per account)
+  let deletedCount = 0
+  for (const [accountId, accountTasks] of tasksByAccount) {
+    if (accountTasks.length > 1) {
+      // Keep the first one (most recent due to orderBy desc)
+      const tasksToDelete = accountTasks.slice(1)
+      for (const taskToDelete of tasksToDelete) {
+        await db.delete(tasks).where(eq(tasks.id, taskToDelete.id))
+        deletedCount++
+      }
+    }
+  }
+
+  return deletedCount
+}
+
+// Sync task categories with account categories (fix any mismatches)
+export async function syncTaskCategories(userId: string): Promise<number> {
+  // Get all accounts with their current categories
+  const userAccounts = await db.select()
+    .from(accounts)
+    .where(eq(accounts.userId, userId))
+
+  let updatedCount = 0
+
+  for (const account of userAccounts) {
+    // Get all pending tasks for this account
+    const pendingTasks = await db.select()
+      .from(tasks)
+      .where(and(
+        eq(tasks.accountId, account.id),
+        eq(tasks.status, 'pending')
+      ))
+
+    // Update any tasks that don't match the account's category
+    for (const task of pendingTasks) {
+      if (task.category !== account.category) {
+        await db.update(tasks)
+          .set({
+            category: account.category,
+            updatedAt: new Date(),
+          })
+          .where(eq(tasks.id, task.id))
+        updatedCount++
+      }
+    }
+  }
+
+  return updatedCount
 }

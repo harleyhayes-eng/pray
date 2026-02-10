@@ -19,25 +19,29 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ accounts: [] })
     }
 
-    const searchPattern = `%${query}%`
+    const searchPattern = `%${query.toLowerCase()}%`
 
+    // Use case-insensitive search with LOWER()
     const results = await db
       .select({
         id: accounts.id,
         name: accounts.name,
         company: accounts.company,
         email: accounts.email,
+        category: accounts.category,
+        dealValue: accounts.dealValue,
       })
       .from(accounts)
       .where(and(
         eq(accounts.userId, userId),
         eq(accounts.isIgnored, false),
         or(
-          like(accounts.name, searchPattern),
-          like(accounts.company, searchPattern)
+          sql`LOWER(${accounts.name}) LIKE ${searchPattern}`,
+          sql`LOWER(${accounts.company}) LIKE ${searchPattern}`,
+          sql`LOWER(${accounts.email}) LIKE ${searchPattern}`
         )
       ))
-      .limit(10)
+      .limit(20)
 
     return NextResponse.json({ accounts: results })
   } catch (error) {

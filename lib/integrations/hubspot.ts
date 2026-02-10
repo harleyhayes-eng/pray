@@ -1,9 +1,46 @@
-import { db, accounts, activities, generateId } from '@/lib/db'
+import { db, accounts, activities, tasks, customTasks, generateId } from '@/lib/db'
 import { hubspotConnections } from '@/lib/db/schema'
-import { eq } from 'drizzle-orm'
+import { and, eq, isNotNull, notInArray, inArray, sql } from 'drizzle-orm'
 import { getDaysSince } from '@/lib/utils'
+import fs from 'fs'
+import path from 'path'
 
 const HUBSPOT_API_BASE = 'https://api.hubapi.com'
+const OWNER_NAME = 'Harley Hayes'
+
+// Create automatic backup before sync
+function createBackup() {
+  try {
+    const dataDir = path.join(process.cwd(), 'data')
+    const dbPath = path.join(dataDir, 'follow-up-fairy.db')
+
+    if (fs.existsSync(dbPath)) {
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+      const backupPath = path.join(dataDir, `follow-up-fairy.db.backup-${timestamp}`)
+      fs.copyFileSync(dbPath, backupPath)
+      console.log(`Created backup: ${backupPath}`)
+
+      // Keep only last 5 backups
+      const backups = fs.readdirSync(dataDir)
+        .filter(f => f.startsWith('follow-up-fairy.db.backup-'))
+        .sort()
+        .reverse()
+
+      for (const old of backups.slice(5)) {
+        fs.unlinkSync(path.join(dataDir, old))
+      }
+    }
+  } catch (error) {
+    console.warn('Could not create backup:', error)
+  }
+}
+
+interface HubSpotOwner {
+  id: string
+  firstName: string
+  lastName: string
+  email: string
+}
 
 interface HubSpotContact {
   id: string
@@ -14,6 +51,7 @@ interface HubSpotContact {
     company?: string
     phone?: string
     hs_lead_status?: string
+    hubspot_owner_assigneddate?: string
   }
 }
 
@@ -105,20 +143,57 @@ async function refreshHubSpotToken(userId: string): Promise<string | null> {
 }
 
 // Get access token from database, refreshing if needed
+// Falls back to HUBSPOT_ACCESS_TOKEN env var if OAuth not configured
 async function getAccessToken(userId: string): Promise<string | null> {
-  return refreshHubSpotToken(userId)
+  // First try OAuth token from database
+  const oauthToken = await refreshHubSpotToken(userId)
+  if (oauthToken) {
+    return oauthToken
+  }
+
+  // Fall back to personal access token from environment
+  const patToken = process.env.HUBSPOT_ACCESS_TOKEN
+  if (patToken) {
+    console.log('Using HUBSPOT_ACCESS_TOKEN from environment')
+    return patToken
+  }
+
+  return null
 }
 
 // Get portal ID for a user
-async function getPortalId(userId: string): Promise<string | null> {
+// Falls back to fetching from HubSpot API if OAuth not configured
+async function getPortalId(userId: string, accessToken?: string): Promise<string | null> {
   const connection = await getHubSpotConnection(userId)
-  return connection?.portalId || null
+  if (connection?.portalId) {
+    return connection.portalId
+  }
+
+  // Try to fetch portal ID from HubSpot API
+  if (accessToken) {
+    try {
+      const response = await fetch(`${HUBSPOT_API_BASE}/account-info/v3/details`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      })
+      if (response.ok) {
+        const data = await response.json()
+        return data.portalId?.toString() || null
+      }
+    } catch {
+      console.warn('Could not fetch portal ID from HubSpot API')
+    }
+  }
+
+  return null
 }
 
-// Fetch contacts from HubSpot
-async function fetchContacts(accessToken: string): Promise<HubSpotContact[]> {
+// Fetch all owners from HubSpot
+async function fetchOwners(accessToken: string): Promise<HubSpotOwner[]> {
   const response = await fetch(
-    `${HUBSPOT_API_BASE}/crm/v3/objects/contacts?properties=email,firstname,lastname,company,phone,hs_lead_status&limit=100`,
+    `${HUBSPOT_API_BASE}/crm/v3/owners`,
     {
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -135,24 +210,194 @@ async function fetchContacts(accessToken: string): Promise<HubSpotContact[]> {
   return data.results || []
 }
 
-// Fetch deals from HubSpot
-async function fetchDeals(accessToken: string): Promise<HubSpotDeal[]> {
-  const response = await fetch(
-    `${HUBSPOT_API_BASE}/crm/v3/objects/deals?properties=dealname,amount,dealstage,closedate,pipeline&associations=contacts,companies&limit=100`,
-    {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-    }
+// Find owner ID by name
+async function getOwnerIdByName(accessToken: string, ownerName: string): Promise<string | null> {
+  const owners = await fetchOwners(accessToken)
+  const targetOwner = owners.find(
+    (o) => `${o.firstName} ${o.lastName}`.toLowerCase() === ownerName.toLowerCase()
   )
+  return targetOwner?.id || null
+}
 
-  if (!response.ok) {
-    throw new Error(`HubSpot API error: ${response.status}`)
+// Fetch contacts from HubSpot filtered by owner
+async function fetchContacts(accessToken: string, ownerId: string): Promise<HubSpotContact[]> {
+  const allContacts: HubSpotContact[] = []
+  let after: string | undefined
+
+  do {
+    const body: Record<string, unknown> = {
+      filterGroups: [
+        {
+          filters: [
+            {
+              propertyName: 'hubspot_owner_id',
+              operator: 'EQ',
+              value: ownerId,
+            },
+          ],
+        },
+      ],
+      properties: ['email', 'firstname', 'lastname', 'company', 'phone', 'hs_lead_status', 'hubspot_owner_assigneddate'],
+      limit: 100,
+    }
+
+    if (after) {
+      body.after = after
+    }
+
+    const response = await fetch(
+      `${HUBSPOT_API_BASE}/crm/v3/objects/contacts/search`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error(`HubSpot API error: ${response.status}`)
+    }
+
+    const data = await response.json()
+    allContacts.push(...(data.results || []))
+    after = data.paging?.next?.after
+  } while (after)
+
+  return allContacts
+}
+
+// Fetch deals from HubSpot filtered by owner OR collaborator
+async function fetchDeals(accessToken: string, ownerId: string): Promise<HubSpotDeal[]> {
+  const allDeals: HubSpotDeal[] = []
+  const seenDealIds = new Set<string>()
+
+  // Fetch deals owned by the user
+  let after: string | undefined
+  do {
+    const body: Record<string, unknown> = {
+      filterGroups: [
+        {
+          filters: [
+            {
+              propertyName: 'hubspot_owner_id',
+              operator: 'EQ',
+              value: ownerId,
+            },
+          ],
+        },
+      ],
+      properties: ['dealname', 'amount', 'dealstage', 'closedate', 'pipeline', 'hubspot_owner_id', 'hs_all_collaborator_owner_ids'],
+      limit: 100,
+    }
+
+    if (after) {
+      body.after = after
+    }
+
+    const response = await fetch(
+      `${HUBSPOT_API_BASE}/crm/v3/objects/deals/search`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error(`HubSpot API error: ${response.status}`)
+    }
+
+    const data = await response.json()
+    for (const deal of data.results || []) {
+      if (!seenDealIds.has(deal.id)) {
+        seenDealIds.add(deal.id)
+        allDeals.push(deal)
+      }
+    }
+    after = data.paging?.next?.after
+  } while (after)
+
+  // Fetch deals where user is a collaborator
+  after = undefined
+  do {
+    const body: Record<string, unknown> = {
+      filterGroups: [
+        {
+          filters: [
+            {
+              propertyName: 'hs_all_collaborator_owner_ids',
+              operator: 'CONTAINS_TOKEN',
+              value: ownerId,
+            },
+          ],
+        },
+      ],
+      properties: ['dealname', 'amount', 'dealstage', 'closedate', 'pipeline', 'hubspot_owner_id', 'hs_all_collaborator_owner_ids'],
+      limit: 100,
+    }
+
+    if (after) {
+      body.after = after
+    }
+
+    const response = await fetch(
+      `${HUBSPOT_API_BASE}/crm/v3/objects/deals/search`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      }
+    )
+
+    if (!response.ok) {
+      // Collaborator filter might not be supported, continue with owned deals only
+      console.warn('Could not fetch collaborator deals:', response.status)
+      break
+    }
+
+    const data = await response.json()
+    for (const deal of data.results || []) {
+      if (!seenDealIds.has(deal.id)) {
+        seenDealIds.add(deal.id)
+        allDeals.push(deal)
+      }
+    }
+    after = data.paging?.next?.after
+  } while (after)
+
+  // Fetch associations for all deals
+  for (const deal of allDeals) {
+    try {
+      const assocResponse = await fetch(
+        `${HUBSPOT_API_BASE}/crm/v3/objects/deals/${deal.id}/associations/contacts`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      )
+      if (assocResponse.ok) {
+        const assocData = await assocResponse.json()
+        deal.associations = {
+          contacts: { results: assocData.results || [] },
+        }
+      }
+    } catch {
+      // Skip association fetch errors
+    }
   }
 
-  const data = await response.json()
-  return data.results || []
+  return allDeals
 }
 
 // Fetch recent activities for a contact
@@ -245,26 +490,55 @@ export async function syncHubSpot(userId: string): Promise<number> {
   }
 
   // Get portal ID for HubSpot URLs
-  const portalId = await getPortalId(userId)
+  const portalId = await getPortalId(userId, accessToken)
   if (!portalId) {
     throw new Error('HubSpot portal ID not found.')
   }
 
+  // Get owner ID for filtering
+  const ownerId = await getOwnerIdByName(accessToken, OWNER_NAME)
+  if (!ownerId) {
+    throw new Error(`HubSpot owner "${OWNER_NAME}" not found.`)
+  }
+
+  // Always create a backup before making any changes
+  createBackup()
+
   let syncedCount = 0
 
   try {
-    // Fetch all contacts
-    const contacts = await fetchContacts(accessToken)
+    // ADDITIVE SYNC: Only add new accounts, never delete existing data
+    // This preserves all user work (completed tasks, archived accounts, status changes, etc.)
+    console.log(`Starting additive sync for user ${userId}...`)
+
+    // Get all existing HubSpot IDs so we know what's already in the system
+    const existingAccounts = await db.select({ hubspotId: accounts.hubspotId })
+      .from(accounts)
+      .where(and(
+        eq(accounts.userId, userId),
+        isNotNull(accounts.hubspotId)
+      ))
+    const existingHubspotIds = new Set(existingAccounts.map(a => a.hubspotId))
+    console.log(`Found ${existingHubspotIds.size} existing HubSpot accounts (will not modify)`)
+
+    // Fetch contacts owned by Harley Hayes
+    const contacts = await fetchContacts(accessToken, ownerId)
+    console.log(`Fetched ${contacts.length} contacts owned by ${OWNER_NAME}`)
+
+    let newAccountsCount = 0
+    let skippedCount = 0
 
     for (const contact of contacts) {
+      // SKIP existing accounts - don't modify them at all
+      if (existingHubspotIds.has(contact.id)) {
+        skippedCount++
+        continue
+      }
+
+      // Only process NEW accounts
       const name = [contact.properties.firstname, contact.properties.lastname]
         .filter(Boolean)
         .join(' ') || contact.properties.email || 'Unknown'
-
-      // Check if account already exists
-      const existing = await db.select()
-        .from(accounts)
-        .where(eq(accounts.hubspotId, contact.id))
 
       // Fetch activities for this contact
       const contactActivities = await fetchActivities(accessToken, contact.id)
@@ -283,76 +557,76 @@ export async function syncHubSpot(userId: string): Promise<number> {
       // Construct HubSpot URL for this contact
       const hubspotUrl = `https://app.hubspot.com/contacts/${portalId}/record/0-1/${contact.id}`
 
-      if (existing.length > 0) {
-        // Update existing account
-        await db.update(accounts)
-          .set({
-            name,
-            email: contact.properties.email,
-            company: contact.properties.company,
-            phone: contact.properties.phone,
-            category,
-            lastTouchDate: lastActivityDate,
-            hubspotUrl,
-            updatedAt: new Date(),
-          })
-          .where(eq(accounts.hubspotId, contact.id))
-      } else {
-        // Create new account
-        await db.insert(accounts).values({
-          id: generateId(),
-          userId,
-          hubspotId: contact.id,
-          hubspotUrl,
-          name,
-          email: contact.properties.email,
-          company: contact.properties.company,
-          phone: contact.properties.phone,
-          category,
-          lastTouchDate: lastActivityDate,
-        })
-      }
+      // Parse ownership assigned date from HubSpot
+      const ownershipAssignedAt = contact.properties.hubspot_owner_assigneddate
+        ? new Date(contact.properties.hubspot_owner_assigneddate)
+        : null
 
-      // Sync activities
+      // Create new account
+      const newAccountId = generateId()
+      await db.insert(accounts).values({
+        id: newAccountId,
+        userId,
+        hubspotId: contact.id,
+        hubspotUrl,
+        name,
+        email: contact.properties.email,
+        company: contact.properties.company,
+        phone: contact.properties.phone,
+        category,
+        lastTouchDate: lastActivityDate,
+        ownershipAssignedAt,
+      })
+
+      // Create a task for this new account
+      const daysSinceContact = lastActivityDate
+        ? Math.floor((Date.now() - lastActivityDate.getTime()) / (1000 * 60 * 60 * 24))
+        : 0
+
+      await db.insert(tasks).values({
+        id: generateId(),
+        accountId: newAccountId,
+        userId,
+        category,
+        title: category === 'fire' ? 'Urgent: respond to this contact'
+             : category === 'forgotten' ? 'Revive or forget this contact'
+             : 'Time for a fresh touch',
+        description: `New account added from HubSpot`,
+        source: 'hubspot',
+        daysSinceContact,
+        status: 'pending',
+      })
+
+      // Sync activities for new account
       for (const activity of contactActivities) {
-        // Skip activities without required properties
         if (!activity.id || !activity.properties?.hs_timestamp) {
           continue
         }
 
-        const activityExists = await db.select()
-          .from(activities)
-          .where(eq(activities.externalId, activity.id))
-
-        if (activityExists.length === 0) {
-          const accountRecord = await db.select()
-            .from(accounts)
-            .where(eq(accounts.hubspotId, contact.id))
-
-          if (accountRecord.length > 0) {
-            const isIncoming = activity.properties.hs_email_direction === 'INCOMING'
-            await db.insert(activities).values({
-              id: generateId(),
-              accountId: accountRecord[0].id,
-              userId,
-              source: 'hubspot',
-              type: 'email',
-              direction: isIncoming ? 'inbound' : 'outbound',
-              subject: activity.properties.hs_email_subject || null,
-              snippet: activity.properties.hs_body_preview || null,
-              externalId: activity.id,
-              activityDate: new Date(activity.properties.hs_timestamp),
-              needsResponse: isIncoming,
-            })
-          }
-        }
+        const isIncoming = activity.properties.hs_email_direction === 'INCOMING'
+        await db.insert(activities).values({
+          id: generateId(),
+          accountId: newAccountId,
+          userId,
+          source: 'hubspot',
+          type: 'email',
+          direction: isIncoming ? 'inbound' : 'outbound',
+          subject: activity.properties.hs_email_subject || null,
+          snippet: activity.properties.hs_body_preview || null,
+          externalId: activity.id,
+          activityDate: new Date(activity.properties.hs_timestamp),
+          needsResponse: isIncoming,
+        })
       }
 
+      newAccountsCount++
       syncedCount++
     }
 
-    // Also sync deals
-    const deals = await fetchDeals(accessToken)
+    console.log(`Added ${newAccountsCount} new accounts, skipped ${skippedCount} existing accounts`)
+
+    // Also sync deals (owned by or collaborating with Harley Hayes)
+    const deals = await fetchDeals(accessToken, ownerId)
     for (const deal of deals) {
       const contactIds = deal.associations?.contacts?.results?.map((c) => c.id) || []
 

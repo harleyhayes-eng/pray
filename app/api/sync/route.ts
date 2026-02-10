@@ -4,7 +4,7 @@ import { eq, and } from 'drizzle-orm'
 import { syncHubSpot } from '@/lib/integrations/hubspot'
 import { syncGmail } from '@/lib/integrations/gmail'
 import { syncIMessages } from '@/lib/integrations/imessage'
-import { generateTasks } from '@/lib/categorization'
+import { generateTasks, deduplicateTasks } from '@/lib/categorization'
 import type { ActivitySource } from '@/lib/db/schema'
 import { requireAuth } from '@/lib/auth-helpers'
 
@@ -18,7 +18,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const source = body.source as ActivitySource | 'all'
 
-    const results: Record<string, { success: boolean; error?: string; count?: number }> = {}
+    const results: Record<string, { success: boolean; error?: string; count?: number; tasksCreated?: number }> = {}
 
     const sourcesToSync: ActivitySource[] = source === 'all'
       ? ['hubspot', 'email']
@@ -75,6 +75,12 @@ export async function POST(request: NextRequest) {
         // Generate tasks for any new activities
         const tasksCreated = await generateTasks(userId)
         console.log(`Generated ${tasksCreated} tasks after ${src} sync`)
+
+        // Clean up any duplicate pending tasks (keep only one per account)
+        const deletedDuplicates = await deduplicateTasks(userId)
+        if (deletedDuplicates > 0) {
+          console.log(`Cleaned up ${deletedDuplicates} duplicate tasks`)
+        }
 
         results[src] = { success: true, count, tasksCreated }
       } catch (error) {

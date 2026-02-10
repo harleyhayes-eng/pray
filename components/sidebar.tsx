@@ -14,7 +14,9 @@ import {
   Sparkles,
   LayoutDashboard,
   Archive,
+  UserPlus,
 } from 'lucide-react'
+import { AddHubSpotContactModal } from '@/components/add-hubspot-contact-modal'
 
 interface Counts {
   fire: number
@@ -29,6 +31,7 @@ export function Sidebar() {
   const [counts, setCounts] = useState<Counts>({ fire: 0, fresh: 0, forgotten: 0 })
   const [lastSync, setLastSync] = useState<string>('Never')
   const [isSyncing, setIsSyncing] = useState(false)
+  const [showAddContact, setShowAddContact] = useState(false)
 
   useEffect(() => {
     async function fetchCounts() {
@@ -189,6 +192,17 @@ export function Sidebar() {
         })}
       </nav>
 
+      {/* Add Account Button */}
+      <div className="px-4 pb-2">
+        <button
+          onClick={() => setShowAddContact(true)}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors"
+        >
+          <UserPlus className="h-4 w-4" />
+          <span className="text-sm">Add Account</span>
+        </button>
+      </div>
+
       {/* Sync Status */}
       <div className="p-4 border-t border-fairy-600">
         <button
@@ -203,6 +217,16 @@ export function Sidebar() {
           Last sync: {lastSync}
         </p>
       </div>
+
+      {/* Add HubSpot Contact Modal */}
+      <AddHubSpotContactModal
+        open={showAddContact}
+        onOpenChange={setShowAddContact}
+        onContactAdded={() => {
+          // Refresh the page to show new contact
+          window.location.reload()
+        }}
+      />
     </aside>
   )
 }

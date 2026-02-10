@@ -5,10 +5,19 @@ import { useSearchParams } from 'next/navigation'
 import { FireSection } from '@/components/dashboard/fire-section'
 import { FreshSection } from '@/components/dashboard/fresh-section'
 import { ForgottenSection } from '@/components/dashboard/forgotten-section'
+import { CompletedSection } from '@/components/dashboard/completed-section'
 import { LostFoundFlipSection } from '@/components/dashboard/lost-found-flip-section'
 import { Button } from '@/components/ui/button'
 import { AddTaskModal } from '@/components/add-task-modal'
-import { RefreshCw, Search, Bell, User, Undo2, Plus } from 'lucide-react'
+import { AddCompanyModal } from '@/components/add-company-modal'
+import { RefreshCw, Search, Bell, User, Undo2, Plus, Building2, Tag, Instagram, X } from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import type { AccountCategory, AccountStatus } from '@/lib/db/schema'
 
 interface CustomTask {
@@ -43,6 +52,8 @@ interface Organization {
   totalDealValue: number
   oldestDaysSinceContact: number
   newestDaysSinceContact: number
+  hubspotCompanyId?: string | null
+  emojiTags?: string[]
 }
 
 interface Counts {
@@ -70,6 +81,7 @@ function Dashboard() {
   const [fireOrgs, setFireOrgs] = useState<Organization[]>([])
   const [freshOrgs, setFreshOrgs] = useState<Organization[]>([])
   const [forgottenOrgs, setForgottenOrgs] = useState<Organization[]>([])
+  const [completedOrgs, setCompletedOrgs] = useState<Organization[]>([])
   const [counts, setCounts] = useState<Counts>({
     fire: 0, fresh: 0, forgotten: 0, lff: 0,
     fireOrgs: 0, freshOrgs: 0, forgottenOrgs: 0
@@ -77,10 +89,40 @@ function Dashboard() {
   const [undoStack, setUndoStack] = useState<UndoAction[]>([])
   const [showUndo, setShowUndo] = useState(false)
   const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState(false)
+  const [isAddCompanyModalOpen, setIsAddCompanyModalOpen] = useState(false)
   const [customTasks, setCustomTasks] = useState<CustomTask[]>([])
   const [lffItems, setLffItems] = useState<any[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [isSearchOpen, setIsSearchOpen] = useState(false)
+  const [hubspotPortalId, setHubspotPortalId] = useState<string | null>(null)
+  const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set())
+
+  // Available emoji tags for filtering
+  const availableEmojis = [
+    { emoji: '📅', label: "Demo'd" },
+    { emoji: '📺', label: 'TV' },
+    { emoji: '🎙️', label: 'Radio' },
+    { emoji: '🤝', label: 'Pushpay' },
+    { emoji: 'instagram', label: 'IG Responded', isIcon: true },
+  ]
+
+  // Render tag (emoji or icon)
+  const renderTag = (tag: string, size: 'sm' | 'lg' = 'sm') => {
+    if (tag === 'instagram') {
+      return <Instagram className={size === 'lg' ? 'h-5 w-5 text-pink-500' : 'h-4 w-4 text-pink-500'} />
+    }
+    return <span className={size === 'lg' ? 'text-lg' : 'text-base'}>{tag}</span>
+  }
+
+  const toggleTag = (tag: string) => {
+    const newTags = new Set(selectedTags)
+    if (newTags.has(tag)) {
+      newTags.delete(tag)
+    } else {
+      newTags.add(tag)
+    }
+    setSelectedTags(newTags)
+  }
 
   // Fetch custom tasks
   const fetchCustomTasks = useCallback(async () => {
@@ -97,27 +139,55 @@ function Dashboard() {
   const fetchData = useCallback(async () => {
     setIsLoading(true)
     try {
-      const [fireRes, freshRes, forgottenRes, lostRes, foundRes, flipRes] = await Promise.all([
+      const [fireRes, freshRes, forgottenRes, lostRes, foundRes, flipRes, completedRes] = await Promise.all([
         fetch('/api/tasks?category=fire&status=pending&groupBy=organization'),
         fetch('/api/tasks?category=fresh&status=pending&groupBy=organization'),
         fetch('/api/tasks?category=forgotten&status=pending&groupBy=organization'),
         fetch('/api/tasks?category=lost&status=pending&groupBy=organization'),
         fetch('/api/tasks?category=found&status=pending&groupBy=organization'),
         fetch('/api/tasks?category=flip&status=pending&groupBy=organization'),
+        fetch('/api/tasks?status=completed&groupBy=organization'),
       ])
 
-      const [fireData, freshData, forgottenData, lostData, foundData, flipData] = await Promise.all([
+      const [fireData, freshData, forgottenData, lostData, foundData, flipData, completedData] = await Promise.all([
         fireRes.json(),
         freshRes.json(),
         forgottenRes.json(),
         lostRes.json(),
         foundRes.json(),
         flipRes.json(),
+        completedRes.json(),
       ])
 
-      setFireOrgs(fireData.organizations || [])
-      setFreshOrgs(freshData.organizations || [])
-      setForgottenOrgs(forgottenData.organizations || [])
+      // Deduplicate organizations - each org should only appear in its highest priority category
+      // Priority: fire > fresh > forgotten (for main sections)
+      const fireOrgNames = new Set((fireData.organizations || []).map((o: Organization) => o.company))
+
+      // Fire orgs stay as-is (highest priority)
+      const deduplicatedFireOrgs = fireData.organizations || []
+
+      // Fresh orgs: remove any that also appear in fire
+      const deduplicatedFreshOrgs = (freshData.organizations || []).filter(
+        (org: Organization) => !fireOrgNames.has(org.company)
+      )
+
+      // Build fresh org names from the DEDUPLICATED list
+      const deduplicatedFreshOrgNames = new Set(deduplicatedFreshOrgs.map((o: Organization) => o.company))
+
+      // Forgotten orgs: remove any that appear in fire or (deduplicated) fresh
+      const deduplicatedForgottenOrgs = (forgottenData.organizations || []).filter(
+        (org: Organization) => !fireOrgNames.has(org.company) && !deduplicatedFreshOrgNames.has(org.company)
+      )
+
+      setFireOrgs(deduplicatedFireOrgs)
+      setFreshOrgs(deduplicatedFreshOrgs)
+      setForgottenOrgs(deduplicatedForgottenOrgs)
+      setCompletedOrgs(completedData.organizations || [])
+
+      // Capture HubSpot portal ID (same for all responses)
+      if (fireData.hubspotPortalId) {
+        setHubspotPortalId(fireData.hubspotPortalId)
+      }
 
       // Transform lost/found/flip data for the LFF component
       const transformToLFF = (orgs: Organization[], sentimentCategory: 'lost' | 'found' | 'flip') =>
@@ -126,6 +196,7 @@ function Dashboard() {
             id: contact.id,
             accountId: contact.accountId,
             accountName: contact.accountName,
+            email: contact.email,
             company: org.company,
             sentimentCategory,
             responseText: contact.description || contact.title || 'No response text',
@@ -144,14 +215,19 @@ function Dashboard() {
 
       const lffCount = (lostData.totalContacts || 0) + (foundData.totalContacts || 0) + (flipData.totalContacts || 0)
 
+      // Calculate counts based on deduplicated orgs
+      const fireContactCount = deduplicatedFireOrgs.reduce((sum: number, org: Organization) => sum + org.contacts.length, 0)
+      const freshContactCount = deduplicatedFreshOrgs.reduce((sum: number, org: Organization) => sum + org.contacts.length, 0)
+      const forgottenContactCount = deduplicatedForgottenOrgs.reduce((sum: number, org: Organization) => sum + org.contacts.length, 0)
+
       setCounts({
-        fire: fireData.totalContacts || 0,
-        fresh: freshData.totalContacts || 0,
-        forgotten: forgottenData.totalContacts || 0,
+        fire: fireContactCount,
+        fresh: freshContactCount,
+        forgotten: forgottenContactCount,
         lff: lffCount,
-        fireOrgs: fireData.totalOrganizations || 0,
-        freshOrgs: freshData.totalOrganizations || 0,
-        forgottenOrgs: forgottenData.totalOrganizations || 0,
+        fireOrgs: deduplicatedFireOrgs.length,
+        freshOrgs: deduplicatedFreshOrgs.length,
+        forgottenOrgs: deduplicatedForgottenOrgs.length,
       })
     } catch (error) {
       console.error('Error fetching tasks:', error)
@@ -265,11 +341,21 @@ function Dashboard() {
     })).filter(org => org.contacts.length > 0))
   }
 
-  // Filter organizations by search query
+  // Filter organizations by search query and tags
   const filterOrgs = (orgs: Organization[]) => {
-    if (!searchQuery.trim()) return orgs
+    let filtered = orgs
+
+    // Filter by selected tags first
+    if (selectedTags.size > 0) {
+      filtered = filtered.filter(org =>
+        org.emojiTags && org.emojiTags.some(tag => selectedTags.has(tag))
+      )
+    }
+
+    // Then filter by search query
+    if (!searchQuery.trim()) return filtered
     const query = searchQuery.toLowerCase()
-    return orgs
+    return filtered
       .map(org => ({
         ...org,
         contacts: org.contacts.filter(c =>
@@ -285,6 +371,7 @@ function Dashboard() {
   const filteredFireOrgs = filterOrgs(fireOrgs)
   const filteredFreshOrgs = filterOrgs(freshOrgs)
   const filteredForgottenOrgs = filterOrgs(forgottenOrgs)
+  const filteredCompletedOrgs = filterOrgs(completedOrgs)
   const filteredLffItems = searchQuery.trim()
     ? lffItems.filter(item =>
         item.accountName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -315,6 +402,39 @@ function Dashboard() {
       })
     } catch (error) {
       console.error('Error completing task:', error)
+    }
+  }
+
+  const handleDeleteLffItem = async (id: string) => {
+    try {
+      // Delete the task
+      await fetch(`/api/tasks?id=${id}`, {
+        method: 'DELETE',
+      })
+      // Remove from local state
+      setLffItems(prev => prev.filter(item => item.id !== id))
+    } catch (error) {
+      console.error('Error deleting LFF item:', error)
+    }
+  }
+
+  const handleRecategorizeLff = async (id: string, newCategory: 'found' | 'lost' | 'flip') => {
+    try {
+      await fetch('/api/tasks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          action: 'move',
+          category: newCategory,
+        }),
+      })
+      // Update local state
+      setLffItems(prev => prev.map(item =>
+        item.id === id ? { ...item, sentimentCategory: newCategory } : item
+      ))
+    } catch (error) {
+      console.error('Error recategorizing LFF item:', error)
     }
   }
 
@@ -415,6 +535,28 @@ function Dashboard() {
     }
   }
 
+  const handleSnooze = async (id: string, snoozeUntil: Date) => {
+    // Find the contact for notification
+    const allContacts = [...fireOrgs, ...freshOrgs, ...forgottenOrgs].flatMap(o => o.contacts)
+    const contact = allContacts.find(c => c.id === id)
+
+    try {
+      await fetch('/api/tasks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          action: 'snooze',
+          snoozeUntil: snoozeUntil.toISOString(),
+        }),
+      })
+      // Remove from view (task will reappear when snooze date arrives)
+      removeFromOrgs(id)
+    } catch (error) {
+      console.error('Error snoozing task:', error)
+    }
+  }
+
   const handleForgetAll = async (accountIds: string[], orgName: string) => {
     // Find all task IDs for these accounts
     const allOrgs = [...fireOrgs, ...freshOrgs, ...forgottenOrgs]
@@ -468,12 +610,15 @@ function Dashboard() {
   const handleSync = async () => {
     setIsRefreshing(true)
     try {
+      // Sync both HubSpot and Gmail
       await fetch('/api/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: 'hubspot' }),
+        body: JSON.stringify({ source: 'all' }),
       })
-      window.location.reload()
+      // Refresh data without full page reload
+      await fetchData()
+      await fetchCustomTasks()
     } catch (error) {
       console.error('Error syncing:', error)
     } finally {
@@ -505,6 +650,24 @@ function Dashboard() {
     }
   }
 
+  // Handle emoji tag updates - update local state so filter works immediately
+  const handleUpdateEmojiTags = (accountId: string, newTags: string[]) => {
+    const updateOrgTags = (orgs: Organization[]) =>
+      orgs.map(org => {
+        // Check if any contact in this org has the matching accountId
+        const hasAccount = org.contacts.some(c => c.accountId === accountId)
+        if (hasAccount) {
+          return { ...org, emojiTags: newTags }
+        }
+        return org
+      })
+
+    setFireOrgs(prev => updateOrgTags(prev))
+    setFreshOrgs(prev => updateOrgTags(prev))
+    setForgottenOrgs(prev => updateOrgTags(prev))
+    setCompletedOrgs(prev => updateOrgTags(prev))
+  }
+
   // Filter custom tasks by priority
   const fireCustomTasks = customTasks.filter(t => t.priority === 'fire')
   const freshCustomTasks = customTasks.filter(t => t.priority === 'fresh')
@@ -530,6 +693,7 @@ function Dashboard() {
             organizations={filteredFireOrgs}
             totalContacts={counts.fire}
             customTasks={fireCustomTasks}
+            hubspotPortalId={hubspotPortalId}
             onComplete={handleComplete}
             onMove={handleMove}
             onMoveAll={handleMoveAll}
@@ -537,6 +701,7 @@ function Dashboard() {
             onForgetAll={handleForgetAll}
             onCompleteAll={handleCompleteAll}
             onUpdateStatus={handleUpdateStatus}
+            onUpdateEmojiTags={handleUpdateEmojiTags}
             onCompleteCustomTask={handleCompleteCustomTask}
             onDeleteCustomTask={handleDeleteCustomTask}
           />
@@ -547,6 +712,7 @@ function Dashboard() {
             organizations={filteredFreshOrgs}
             totalContacts={counts.fresh}
             customTasks={freshCustomTasks}
+            hubspotPortalId={hubspotPortalId}
             onComplete={handleComplete}
             onMove={handleMove}
             onMoveAll={handleMoveAll}
@@ -554,6 +720,7 @@ function Dashboard() {
             onForgetAll={handleForgetAll}
             onCompleteAll={handleCompleteAll}
             onUpdateStatus={handleUpdateStatus}
+            onUpdateEmojiTags={handleUpdateEmojiTags}
             onCompleteCustomTask={handleCompleteCustomTask}
             onDeleteCustomTask={handleDeleteCustomTask}
           />
@@ -564,6 +731,7 @@ function Dashboard() {
             organizations={filteredForgottenOrgs}
             totalContacts={counts.forgotten}
             customTasks={forgottenCustomTasks}
+            hubspotPortalId={hubspotPortalId}
             onComplete={handleComplete}
             onMove={handleMove}
             onMoveAll={handleMoveAll}
@@ -571,6 +739,7 @@ function Dashboard() {
             onForgetAllOrg={handleForgetAll}
             onCompleteAll={handleCompleteAll}
             onUpdateStatus={handleUpdateStatus}
+            onUpdateEmojiTags={handleUpdateEmojiTags}
             onCompleteCustomTask={handleCompleteCustomTask}
             onDeleteCustomTask={handleDeleteCustomTask}
           />
@@ -580,6 +749,8 @@ function Dashboard() {
           <LostFoundFlipSection
             items={filteredLffItems}
             onComplete={handleComplete}
+            onDelete={handleDeleteLffItem}
+            onRecategorize={handleRecategorizeLff}
           />
         )
       default:
@@ -590,6 +761,7 @@ function Dashboard() {
               organizations={filteredFireOrgs}
               totalContacts={counts.fire}
               customTasks={fireCustomTasks}
+              hubspotPortalId={hubspotPortalId}
               onComplete={handleComplete}
               onMove={handleMove}
               onMoveAll={handleMoveAll}
@@ -597,12 +769,14 @@ function Dashboard() {
               onForgetAll={handleForgetAll}
               onCompleteAll={handleCompleteAll}
               onUpdateStatus={handleUpdateStatus}
+              onUpdateEmojiTags={handleUpdateEmojiTags}
               onCompleteCustomTask={handleCompleteCustomTask}
             />
             <FreshSection
               organizations={filteredFreshOrgs}
               totalContacts={counts.fresh}
               customTasks={freshCustomTasks}
+              hubspotPortalId={hubspotPortalId}
               onComplete={handleComplete}
               onMove={handleMove}
               onMoveAll={handleMoveAll}
@@ -610,12 +784,14 @@ function Dashboard() {
               onForgetAll={handleForgetAll}
               onCompleteAll={handleCompleteAll}
               onUpdateStatus={handleUpdateStatus}
+              onUpdateEmojiTags={handleUpdateEmojiTags}
               onCompleteCustomTask={handleCompleteCustomTask}
             />
             <ForgottenSection
               organizations={filteredForgottenOrgs}
               totalContacts={counts.forgotten}
               customTasks={forgottenCustomTasks}
+              hubspotPortalId={hubspotPortalId}
               onComplete={handleComplete}
               onMove={handleMove}
               onMoveAll={handleMoveAll}
@@ -623,7 +799,16 @@ function Dashboard() {
               onForgetAllOrg={handleForgetAll}
               onCompleteAll={handleCompleteAll}
               onUpdateStatus={handleUpdateStatus}
+              onUpdateEmojiTags={handleUpdateEmojiTags}
               onCompleteCustomTask={handleCompleteCustomTask}
+            />
+            <CompletedSection
+              organizations={filteredCompletedOrgs}
+              totalContacts={filteredCompletedOrgs.reduce((sum, org) => sum + org.contacts.length, 0)}
+              hubspotPortalId={hubspotPortalId}
+              onMove={handleMove}
+              onUpdateStatus={handleUpdateStatus}
+              onUpdateEmojiTags={handleUpdateEmojiTags}
             />
           </div>
         )
@@ -639,11 +824,22 @@ function Dashboard() {
             <h1 className="text-2xl font-bold text-foreground">
               {section ? section.charAt(0).toUpperCase() + section.slice(1) : 'Dashboard'}
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-muted-foreground flex items-center gap-2">
               {!section && (
                 <>
                   {counts.fire} urgent · {counts.fresh} fresh · {counts.forgotten} forgotten
                 </>
+              )}
+              {selectedTags.size > 0 && (
+                <span className="flex items-center gap-1 ml-2 px-2 py-0.5 bg-purple-100 dark:bg-purple-900/30 rounded-full text-purple-700 dark:text-purple-300">
+                  <Tag className="h-3 w-3" />
+                  Filtered by: {Array.from(selectedTags).map((tag, i) => (
+                    <span key={tag} className="inline-flex items-center">
+                      {i > 0 && ', '}
+                      {renderTag(tag)}
+                    </span>
+                  ))}
+                </span>
               )}
             </p>
           </div>
@@ -679,6 +875,52 @@ function Dashboard() {
               )}
             </div>
 
+            {/* Tag Filter */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" className="relative">
+                  <Tag className="h-4 w-4" />
+                  {selectedTags.size > 0 && (
+                    <span className="absolute -top-1 -right-1 h-4 w-4 bg-purple-600 text-white text-xs rounded-full flex items-center justify-center">
+                      {selectedTags.size}
+                    </span>
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <div className="px-2 py-1.5 text-sm font-semibold text-muted-foreground">
+                  Filter by Tag
+                </div>
+                {availableEmojis.map(({ emoji, label }) => (
+                  <DropdownMenuItem
+                    key={emoji}
+                    onClick={() => toggleTag(emoji)}
+                    className="flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      {renderTag(emoji)}
+                      {label}
+                    </span>
+                    {selectedTags.has(emoji) && (
+                      <span className="text-green-600">✓</span>
+                    )}
+                  </DropdownMenuItem>
+                ))}
+                {selectedTags.size > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => setSelectedTags(new Set())}
+                      className="text-destructive cursor-pointer"
+                    >
+                      <X className="h-4 w-4 mr-2" />
+                      Clear filters
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {/* Notifications */}
             <Button variant="outline" size="icon" className="relative">
               <Bell className="h-4 w-4" />
@@ -687,6 +929,15 @@ function Dashboard() {
                   {counts.fire > 99 ? '99+' : counts.fire}
                 </span>
               )}
+            </Button>
+
+            {/* Add Company */}
+            <Button
+              variant="outline"
+              onClick={() => setIsAddCompanyModalOpen(true)}
+            >
+              <Building2 className="h-4 w-4 mr-2" />
+              Add Company
             </Button>
 
             {/* Add Task */}
@@ -750,6 +1001,16 @@ function Dashboard() {
         isOpen={isAddTaskModalOpen}
         onClose={() => setIsAddTaskModalOpen(false)}
         onTaskCreated={fetchCustomTasks}
+      />
+
+      {/* Add Company Modal */}
+      <AddCompanyModal
+        open={isAddCompanyModalOpen}
+        onOpenChange={setIsAddCompanyModalOpen}
+        onSuccess={() => {
+          fetchData()
+          fetchCustomTasks()
+        }}
       />
     </div>
   )

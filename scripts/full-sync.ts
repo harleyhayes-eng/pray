@@ -12,6 +12,27 @@ if (!fs.existsSync(dataDir)) {
 }
 
 const dbPath = path.join(dataDir, 'follow-up-fairy.db')
+
+// Create automatic backup before sync
+function createBackup() {
+  if (fs.existsSync(dbPath)) {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const backupPath = path.join(dataDir, `follow-up-fairy.db.backup-${timestamp}`)
+    fs.copyFileSync(dbPath, backupPath)
+    console.log(`📦 Created backup: ${backupPath}`)
+
+    // Keep only last 5 backups
+    const backups = fs.readdirSync(dataDir)
+      .filter(f => f.startsWith('follow-up-fairy.db.backup-'))
+      .sort()
+      .reverse()
+
+    for (const old of backups.slice(5)) {
+      fs.unlinkSync(path.join(dataDir, old))
+      console.log(`   Removed old backup: ${old}`)
+    }
+  }
+}
 const db = new Database(dbPath)
 db.pragma('journal_mode = WAL')
 
@@ -89,10 +110,10 @@ try {
   // Column already exists
 }
 
-// Create demo user
-const demoUserId = 'demo-user'
+// Use the actual user ID from database (from Google OAuth)
+const actualUserId = 'e4e98665-78c0-4817-8bb4-3a7c707dead2'
 db.prepare(`INSERT OR IGNORE INTO users (id, email, name) VALUES (?, ?, ?)`).run(
-  demoUserId,
+  actualUserId,
   'harley@followupfairy.com',
   'Harley Hayes'
 )
@@ -151,6 +172,7 @@ interface HubSpotContact {
     hubspot_owner_id?: string
     hs_last_sales_activity_date?: string
     lastmodifieddate?: string
+    hubspot_owner_assigneddate?: string
   }
 }
 
@@ -184,6 +206,7 @@ interface HubSpotLead {
     hs_lastmodifieddate?: string
     createdate?: string
     hs_pipeline_stage?: string
+    hubspot_owner_assigneddate?: string
   }
 }
 
@@ -213,7 +236,7 @@ async function fetchContacts(ownerId: string): Promise<HubSpotContact[]> {
           value: ownerId
         }]
       }],
-      properties: ['email', 'firstname', 'lastname', 'company', 'phone', 'hubspot_owner_id', 'hs_last_sales_activity_date', 'lastmodifieddate'],
+      properties: ['email', 'firstname', 'lastname', 'company', 'phone', 'hubspot_owner_id', 'hs_last_sales_activity_date', 'lastmodifieddate', 'hubspot_owner_assigneddate'],
       limit: 100,
       after: after
     }
@@ -246,9 +269,11 @@ async function fetchContacts(ownerId: string): Promise<HubSpotContact[]> {
 }
 
 async function fetchDeals(ownerId: string): Promise<HubSpotDeal[]> {
-  let allDeals: HubSpotDeal[] = []
+  const allDeals: HubSpotDeal[] = []
+  const seenDealIds = new Set<string>()
   let after: string | undefined
 
+  // First, fetch deals owned by the user
   while (true) {
     const url = new URL('https://api.hubapi.com/crm/v3/objects/deals/search')
 
@@ -260,7 +285,7 @@ async function fetchDeals(ownerId: string): Promise<HubSpotDeal[]> {
           value: ownerId
         }]
       }],
-      properties: ['dealname', 'amount', 'dealstage', 'closedate', 'hubspot_owner_id', 'hs_lastmodifieddate'],
+      properties: ['dealname', 'amount', 'dealstage', 'closedate', 'hubspot_owner_id', 'hs_lastmodifieddate', 'hs_all_collaborator_owner_ids'],
       associations: ['contacts'],
       limit: 100,
       after: after
@@ -281,7 +306,12 @@ async function fetchDeals(ownerId: string): Promise<HubSpotDeal[]> {
     }
 
     const data = await response.json()
-    allDeals = allDeals.concat(data.results || [])
+    for (const deal of data.results || []) {
+      if (!seenDealIds.has(deal.id)) {
+        seenDealIds.add(deal.id)
+        allDeals.push(deal)
+      }
+    }
 
     if (data.paging?.next?.after) {
       after = data.paging.next.after
@@ -290,6 +320,61 @@ async function fetchDeals(ownerId: string): Promise<HubSpotDeal[]> {
     }
   }
 
+  // Second, fetch deals where user is a collaborator
+  console.log('   Fetching collaborator deals...')
+  after = undefined
+  let collaboratorDealsCount = 0
+  while (true) {
+    const url = new URL('https://api.hubapi.com/crm/v3/objects/deals/search')
+
+    const collabBody: Record<string, unknown> = {
+      filterGroups: [{
+        filters: [{
+          propertyName: 'hs_all_collaborator_owner_ids',
+          operator: 'CONTAINS_TOKEN',
+          value: ownerId
+        }]
+      }],
+      properties: ['dealname', 'amount', 'dealstage', 'closedate', 'hubspot_owner_id', 'hs_lastmodifieddate', 'hs_all_collaborator_owner_ids'],
+      associations: ['contacts'],
+      limit: 100,
+      after: after
+    }
+
+    const collabResponse = await fetch(url.toString(), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${HUBSPOT_ACCESS_TOKEN}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(collabBody)
+    })
+
+    if (!collabResponse.ok) {
+      // Collaborator filter might not be supported, continue with owned deals only
+      const errorText = await collabResponse.text()
+      console.log('   Note: Could not fetch collaborator deals:', collabResponse.status, errorText.substring(0, 100))
+      break
+    }
+
+    const collabData = await collabResponse.json()
+    for (const deal of collabData.results || []) {
+      if (!seenDealIds.has(deal.id)) {
+        seenDealIds.add(deal.id)
+        allDeals.push(deal)
+        collaboratorDealsCount++
+      }
+    }
+
+    if (collabData.paging?.next?.after) {
+      after = collabData.paging.next.after
+    } else {
+      break
+    }
+  }
+  console.log(`   Added ${collaboratorDealsCount} collaborator deals`)
+
+  console.log(`   Total deals: ${allDeals.length} (owned + collaborator)`)
   return allDeals
 }
 
@@ -332,7 +417,7 @@ async function fetchLeads(ownerId: string): Promise<HubSpotLead[]> {
           }
         ]
       }],
-      properties: ['hs_lead_name', 'hs_lead_label', 'email', 'firstname', 'lastname', 'company', 'phone', 'hubspot_owner_id', 'hs_lastmodifieddate', 'createdate', 'hs_pipeline', 'hs_pipeline_stage', 'hs_associated_company_name'],
+      properties: ['hs_lead_name', 'hs_lead_label', 'email', 'firstname', 'lastname', 'company', 'phone', 'hubspot_owner_id', 'hs_lastmodifieddate', 'createdate', 'hs_pipeline', 'hs_pipeline_stage', 'hs_associated_company_name', 'hubspot_owner_assigneddate'],
       limit: 100,
       after: after
     }
@@ -373,6 +458,9 @@ async function main() {
     process.exit(1)
   }
 
+  // Always create a backup before making any changes
+  createBackup()
+
   // Find owner ID for Harley Hayes
   console.log(`🔍 Looking for owner: ${OWNER_NAME}...`)
   const owners = await fetchOwners()
@@ -394,10 +482,45 @@ async function main() {
 
   console.log(`\n✅ Found owner: ${targetOwner.firstName} ${targetOwner.lastName} (ID: ${targetOwner.id})\n`)
 
-  // Clear existing data
-  console.log('🗑️  Clearing existing data...')
-  db.prepare('DELETE FROM tasks WHERE user_id = ?').run(demoUserId)
-  db.prepare('DELETE FROM accounts WHERE user_id = ?').run(demoUserId)
+  // Clear existing HubSpot data (preserve custom tasks and completed work)
+  console.log('🗑️  Clearing existing HubSpot data...')
+
+  // Find accounts that have custom tasks - we'll preserve these
+  const accountsWithCustomTasks = db.prepare(`
+    SELECT DISTINCT account_id FROM custom_tasks WHERE user_id = ?
+  `).all(actualUserId) as { account_id: string }[]
+
+  // Find accounts that have completed tasks - we'll preserve these too
+  const accountsWithCompletedTasks = db.prepare(`
+    SELECT DISTINCT account_id FROM tasks WHERE user_id = ? AND status = 'completed'
+  `).all(actualUserId) as { account_id: string }[]
+
+  const preserveAccountIds = new Set([
+    ...accountsWithCustomTasks.map(a => a.account_id),
+    ...accountsWithCompletedTasks.map(a => a.account_id)
+  ])
+  console.log(`   Preserving ${preserveAccountIds.size} accounts with custom tasks or completed work`)
+
+  // Delete only pending tasks for HubSpot accounts (preserve completed tasks)
+  db.prepare(`
+    DELETE FROM tasks
+    WHERE user_id = ?
+    AND status = 'pending'
+    AND account_id IN (
+      SELECT id FROM accounts
+      WHERE user_id = ? AND hubspot_id IS NOT NULL
+    )
+  `).run(actualUserId, actualUserId)
+
+  // Delete HubSpot accounts that don't have custom tasks OR completed tasks
+  const deleteResult = db.prepare(`
+    DELETE FROM accounts
+    WHERE user_id = ?
+    AND hubspot_id IS NOT NULL
+    AND id NOT IN (SELECT DISTINCT account_id FROM custom_tasks WHERE user_id = ?)
+    AND id NOT IN (SELECT DISTINCT account_id FROM tasks WHERE user_id = ? AND status = 'completed')
+  `).run(actualUserId, actualUserId, actualUserId)
+  console.log(`   Deleted ${deleteResult.changes} HubSpot accounts (preserved accounts with custom tasks or completed work)`)
 
   // Fetch contacts for this owner
   console.log(`📥 Fetching contacts owned by ${OWNER_NAME}...`)
@@ -408,6 +531,77 @@ async function main() {
   console.log(`📥 Fetching deals owned by ${OWNER_NAME}...`)
   const deals = await fetchDeals(targetOwner.id)
   console.log(`   Found ${deals.length} deals`)
+
+  // Fetch associations for each deal (Search API doesn't return them)
+  console.log(`📥 Fetching deal-contact associations...`)
+  let associationCount = 0
+  for (const deal of deals) {
+    try {
+      const assocResponse = await fetch(
+        `https://api.hubapi.com/crm/v3/objects/deals/${deal.id}/associations/contacts`,
+        {
+          headers: {
+            Authorization: `Bearer ${HUBSPOT_ACCESS_TOKEN}`,
+            'Content-Type': 'application/json'
+          }
+        }
+      )
+      if (assocResponse.ok) {
+        const assocData = await assocResponse.json()
+        deal.associations = {
+          contacts: { results: assocData.results || [] }
+        }
+        if (assocData.results?.length > 0) {
+          associationCount++
+        }
+      }
+    } catch (e) {
+      // Skip association fetch errors
+    }
+  }
+  console.log(`   Found ${associationCount} deals with contact associations`)
+
+  // For collaborator deals, also fetch the associated contacts (even if not owned by us)
+  console.log(`📥 Fetching contacts from collaborator deals...`)
+  const collaboratorContactIds = new Set<string>()
+  const ownedContactIds = new Set(contacts.map(c => c.id))
+
+  for (const deal of deals) {
+    // Check if this is a collaborator deal (not owned by Harley)
+    if (deal.properties.hubspot_owner_id !== targetOwner.id) {
+      const contactAssocs = deal.associations?.contacts?.results || []
+      for (const assoc of contactAssocs) {
+        const contactId = assoc.id
+        if (contactId && !ownedContactIds.has(contactId)) {
+          collaboratorContactIds.add(contactId)
+        }
+      }
+    }
+  }
+
+  // Fetch details for collaborator contacts
+  let collaboratorContactsAdded = 0
+  for (const contactId of collaboratorContactIds) {
+    try {
+      const contactRes = await fetch(
+        `https://api.hubapi.com/crm/v3/objects/contacts/${contactId}?properties=email,firstname,lastname,company,phone,hubspot_owner_id,hs_last_sales_activity_date,lastmodifieddate,hubspot_owner_assigneddate`,
+        {
+          headers: {
+            Authorization: `Bearer ${HUBSPOT_ACCESS_TOKEN}`,
+            'Content-Type': 'application/json'
+          }
+        }
+      )
+      if (contactRes.ok) {
+        const contactData = await contactRes.json()
+        contacts.push(contactData)
+        collaboratorContactsAdded++
+      }
+    } catch (e) {
+      // Skip failed fetches
+    }
+  }
+  console.log(`   Added ${collaboratorContactsAdded} contacts from collaborator deals`)
 
   // Fetch leads for this owner
   console.log(`📥 Fetching leads owned by ${OWNER_NAME}...`)
@@ -534,8 +728,8 @@ async function main() {
   // Insert contacts as accounts
   console.log('\n💾 Saving accounts to database...')
   const insertAccount = db.prepare(`
-    INSERT INTO accounts (id, user_id, name, email, company, phone, hubspot_id, category, account_status, last_touch_date, deal_value, deal_stage, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch())
+    INSERT INTO accounts (id, user_id, name, email, company, phone, hubspot_id, category, account_status, last_touch_date, deal_value, deal_stage, ownership_assigned_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch())
   `)
 
   const insertTask = db.prepare(`
@@ -564,10 +758,12 @@ async function main() {
 
     const accountId = generateId()
     const lastTouchTimestamp = lastActivityDate ? Math.floor(new Date(lastActivityDate).getTime() / 1000) : null
+    const ownershipAssignedDate = contact.properties.hubspot_owner_assigneddate
+    const ownershipAssignedTimestamp = ownershipAssignedDate ? Math.floor(new Date(ownershipAssignedDate).getTime() / 1000) : null
 
     insertAccount.run(
       accountId,
-      demoUserId,
+      actualUserId,
       name,
       contact.properties.email || null,
       contact.properties.company || null,
@@ -577,7 +773,8 @@ async function main() {
       accountStatus,
       lastTouchTimestamp,
       dealValue,
-      dealStage
+      dealStage,
+      ownershipAssignedTimestamp
     )
 
     // Create task for this account
@@ -611,7 +808,7 @@ async function main() {
     insertTask.run(
       generateId(),
       accountId,
-      demoUserId,
+      actualUserId,
       category,
       taskTitle,
       taskDescription,
@@ -660,10 +857,12 @@ async function main() {
 
     const accountId = generateId()
     const lastTouchTimestamp = lastActivityDate ? Math.floor(new Date(lastActivityDate).getTime() / 1000) : null
+    const leadOwnershipDate = lead.properties.hubspot_owner_assigneddate
+    const leadOwnershipTimestamp = leadOwnershipDate ? Math.floor(new Date(leadOwnershipDate).getTime() / 1000) : null
 
     insertAccount.run(
       accountId,
-      demoUserId,
+      actualUserId,
       name,
       lead.properties.email || null,
       company,
@@ -673,7 +872,8 @@ async function main() {
       'prospect', // Leads are prospects
       lastTouchTimestamp,
       null, // No deal value
-      null  // No deal stage
+      null, // No deal stage
+      leadOwnershipTimestamp
     )
 
     // Create task for this lead
@@ -708,7 +908,7 @@ async function main() {
     insertTask.run(
       generateId(),
       accountId,
-      demoUserId,
+      actualUserId,
       category,
       taskTitle,
       taskDescription,

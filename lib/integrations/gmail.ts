@@ -136,7 +136,9 @@ async function fetchMessages(
   )
 
   if (!listResponse.ok) {
-    throw new Error(`Gmail API error: ${listResponse.status}`)
+    const errorBody = await listResponse.text()
+    console.error('Gmail API error details:', errorBody)
+    throw new Error(`Gmail API error: ${listResponse.status} - ${errorBody}`)
   }
 
   const listData = await listResponse.json()
@@ -213,24 +215,26 @@ export async function syncGmail(userId: string): Promise<number> {
     )
 
     if (!profileResponse.ok) {
-      throw new Error('Failed to get Gmail profile')
+      const errorBody = await profileResponse.text()
+      console.error('Gmail profile error details:', errorBody)
+      throw new Error(`Failed to get Gmail profile: ${profileResponse.status} - ${errorBody}`)
     }
 
     const profile = await profileResponse.json()
     const userEmail = profile.emailAddress
 
-    // Fetch recent inbox messages
+    // Fetch recent inbox messages (all, not just unread)
     const inboxMessages = await fetchMessages(
       accessToken,
-      'in:inbox is:unread',
-      30
+      'in:inbox newer_than:30d',
+      100
     )
 
     // Fetch recent sent messages
     const sentMessages = await fetchMessages(
       accessToken,
-      'in:sent',
-      30
+      'in:sent newer_than:30d',
+      100
     )
 
     // Process messages and find threads needing response
@@ -250,6 +254,29 @@ export async function syncGmail(userId: string): Promise<number> {
       const contactEmail = isInbound ? extractEmail(from) : extractEmail(to)
 
       if (!contactEmail) continue
+
+      // Skip internal emails and corporate spam
+      const skipDomains = [
+        '@pray.com',
+        '@zoom.us',
+        '@vercel.com',
+        '@turso.tech',
+        '@ramp.com',
+        '@united.com',
+        '@mail.anthropic.com',
+        '@dbeaver.com',
+        '@surveymonkeyuser.com',
+        '@notifications.hubspot.com',
+        '@opentable.com',
+        '@outliergtmteam.com',
+        '@googlemail.com',
+      ]
+      const emailLower = contactEmail.toLowerCase()
+      if (skipDomains.some(d => emailLower.includes(d)) ||
+          emailLower.includes('noreply') ||
+          emailLower.includes('no-reply')) {
+        continue
+      }
 
       // Find or create account for this contact
       let account = await db.select()
@@ -368,7 +395,6 @@ export function getGmailAuthUrl(redirectUri: string): string {
   const clientId = process.env.GOOGLE_CLIENT_ID
   const scopes = [
     'https://www.googleapis.com/auth/gmail.readonly',
-    'https://www.googleapis.com/auth/gmail.metadata',
     'email',
     'profile',
   ].join(' ')

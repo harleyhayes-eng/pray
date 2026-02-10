@@ -5,6 +5,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
   CheckCircle,
   Calendar,
   Filter,
@@ -15,12 +22,17 @@ import {
   RefreshCw,
   Loader2,
   Trash2,
+  MoreHorizontal,
+  ExternalLink,
+  Tag,
+  Instagram,
 } from 'lucide-react'
 import { formatRelativeTime, getSourceIcon } from '@/lib/utils'
 import type { AccountCategory } from '@/lib/db/schema'
 
 interface CompletedTask {
   id: string
+  accountId: string
   accountName: string
   company?: string
   title: string
@@ -28,6 +40,9 @@ interface CompletedTask {
   source?: string
   completedAt: Date | string | null
   type: 'regular' | 'custom'
+  hubspotId?: string
+  hubspotCompanyId?: string
+  emojiTags?: string[]
 }
 
 const categoryIcons = {
@@ -39,11 +54,28 @@ const categoryIcons = {
   flip: <RefreshCw className="h-4 w-4 text-flip-primary" />,
 }
 
+const availableEmojis = [
+  { emoji: '📅', label: "Demo'd" },
+  { emoji: '📺', label: 'TV' },
+  { emoji: '🎙️', label: 'Radio' },
+  { emoji: '🤝', label: 'Pushpay' },
+  { emoji: 'instagram', label: 'IG Responded', isIcon: true },
+]
+
+// Render tag (emoji or icon)
+const renderTag = (tag: string, size: 'sm' | 'lg' = 'lg') => {
+  if (tag === 'instagram') {
+    return <Instagram className={size === 'lg' ? 'h-5 w-5 text-pink-500' : 'h-4 w-4 text-pink-500'} />
+  }
+  return <span className={size === 'lg' ? 'text-lg' : 'text-base'}>{tag}</span>
+}
+
 export default function ActivityPage() {
   const [completedTasks, setCompletedTasks] = useState<CompletedTask[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [filter, setFilter] = useState<AccountCategory | 'all'>('all')
   const [dateRange, setDateRange] = useState<'today' | 'week' | 'month' | 'all'>('all')
+  const [hubspotPortalId, setHubspotPortalId] = useState<string | null>(null)
 
   // Fetch completed tasks
   useEffect(() => {
@@ -53,6 +85,9 @@ export default function ActivityPage() {
         const res = await fetch('/api/completed-tasks')
         const data = await res.json()
         setCompletedTasks(data.tasks || [])
+        if (data.hubspotPortalId) {
+          setHubspotPortalId(data.hubspotPortalId)
+        }
       } catch (error) {
         console.error('Error fetching completed tasks:', error)
       } finally {
@@ -90,6 +125,46 @@ export default function ActivityPage() {
     } catch (error) {
       console.error('Error deleting task:', error)
     }
+  }
+
+  const toggleEmoji = async (task: CompletedTask, emoji: string) => {
+    const currentTags = task.emojiTags || []
+    const newTags = currentTags.includes(emoji)
+      ? currentTags.filter(t => t !== emoji)
+      : [...currentTags, emoji]
+
+    // Update local state
+    setCompletedTasks(prev => prev.map(t =>
+      t.id === task.id ? { ...t, emojiTags: newTags } : t
+    ))
+
+    // Update via API
+    if (task.accountId) {
+      try {
+        await fetch(`/api/accounts/${task.accountId}/emoji-tags`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emojiTags: newTags }),
+        })
+      } catch (error) {
+        console.error('Error updating emoji tags:', error)
+        // Revert on error
+        setCompletedTasks(prev => prev.map(t =>
+          t.id === task.id ? { ...t, emojiTags: currentTags } : t
+        ))
+      }
+    }
+  }
+
+  const getHubspotUrl = (task: CompletedTask) => {
+    if (!hubspotPortalId) return null
+    if (task.hubspotId) {
+      return `https://app.hubspot.com/contacts/${hubspotPortalId}/contact/${task.hubspotId}`
+    }
+    if (task.hubspotCompanyId) {
+      return `https://app.hubspot.com/contacts/${hubspotPortalId}/record/0-2/${task.hubspotCompanyId}`
+    }
+    return null
   }
 
   // Stats
@@ -234,6 +309,14 @@ export default function ActivityPage() {
                           @ {task.company}
                         </span>
                       )}
+                      {/* Emoji tags */}
+                      {task.emojiTags && task.emojiTags.length > 0 && (
+                        <span className="flex items-center gap-1">
+                          {task.emojiTags.map((tag, i) => (
+                            <span key={i}>{renderTag(tag)}</span>
+                          ))}
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm text-muted-foreground">{task.title}</p>
                   </div>
@@ -251,14 +334,64 @@ export default function ActivityPage() {
                         {formatRelativeTime(new Date(task.completedAt))}
                       </span>
                     )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleDelete(task.id, task.type)}
-                      className="text-muted-foreground hover:text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+
+                    {/* Actions dropdown */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="sm">
+                          <MoreHorizontal className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-48">
+                        {/* HubSpot link */}
+                        {getHubspotUrl(task) && (
+                          <>
+                            <DropdownMenuItem
+                              onClick={() => window.open(getHubspotUrl(task)!, '_blank')}
+                            >
+                              <ExternalLink className="h-4 w-4 mr-2" />
+                              View in HubSpot
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                          </>
+                        )}
+
+                        {/* Tags */}
+                        <div className="px-2 py-1.5 text-sm font-semibold text-muted-foreground flex items-center gap-1">
+                          <Tag className="h-3 w-3" />
+                          Tags
+                        </div>
+                        {availableEmojis.map(({ emoji, label }) => (
+                          <DropdownMenuItem
+                            key={emoji}
+                            onClick={(e) => {
+                              e.preventDefault()
+                              toggleEmoji(task, emoji)
+                            }}
+                            className="flex items-center justify-between"
+                          >
+                            <span className="flex items-center gap-2">
+                              {renderTag(emoji, 'sm')}
+                              {label}
+                            </span>
+                            {task.emojiTags?.includes(emoji) && (
+                              <span className="text-green-600">✓</span>
+                            )}
+                          </DropdownMenuItem>
+                        ))}
+
+                        <DropdownMenuSeparator />
+
+                        {/* Delete */}
+                        <DropdownMenuItem
+                          onClick={() => handleDelete(task.id, task.type)}
+                          className="text-red-600 focus:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4 mr-2" />
+                          Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                 </div>
               </Card>

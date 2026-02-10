@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, tasks, accounts, categoryHistory, generateId } from '@/lib/db'
+import { hubspotConnections } from '@/lib/db/schema'
 import { eq, and, desc, or, isNull, lte } from 'drizzle-orm'
 import type { AccountCategory } from '@/lib/db/schema'
 import { requireAuth } from '@/lib/auth-helpers'
@@ -25,9 +26,21 @@ export async function GET(request: NextRequest) {
       conditions.push(eq(tasks.category, category as AccountCategory))
     }
 
-    // Only show tasks that are due today or earlier (or have no due date)
+    // Only show pending tasks that are due today or earlier (or have no due date)
+    // Completed tasks should always be shown regardless of due date
     const today = new Date()
     today.setHours(23, 59, 59, 999) // End of today
+
+    // Build the where conditions
+    const whereConditions = [
+      ...conditions,
+      eq(accounts.isIgnored, false), // Filter out archived/forgotten accounts
+    ]
+
+    // Only apply due date filter for pending tasks
+    if (status === 'pending') {
+      whereConditions.push(or(isNull(tasks.dueDate), lte(tasks.dueDate, today)))
+    }
 
     const result = await db
       .select({
@@ -36,27 +49,43 @@ export async function GET(request: NextRequest) {
       })
       .from(tasks)
       .leftJoin(accounts, eq(tasks.accountId, accounts.id))
-      .where(and(
-        ...conditions,
-        eq(accounts.isIgnored, false), // Filter out archived/forgotten accounts
-        or(isNull(tasks.dueDate), lte(tasks.dueDate, today)) // Only show if due date arrived or no due date
-      ))
+      .where(and(...whereConditions))
       .orderBy(desc(tasks.createdAt))
 
-    const formattedTasks = result.map((r) => ({
-      ...r.task,
-      accountName: r.account?.name,
-      company: r.account?.company,
-      email: r.account?.email,
-      phone: r.account?.phone,
-      hubspotId: r.account?.hubspotId,
-      hubspotUrl: r.account?.hubspotUrl,
-      dealValue: r.account?.dealValue,
-      dealStage: r.account?.dealStage,
-      hasDeal: !!(r.account?.dealValue || r.account?.dealStage),
-      touchesCount: r.account?.touchesCount || 0,
-      accountStatus: r.account?.accountStatus || 'prospect',
-    }))
+    const formattedTasks = result.map((r) => {
+      // Check if ownership was assigned within last 45 days
+      const ownershipDate = r.account?.ownershipAssignedAt
+      const isNewOwnership = ownershipDate
+        ? (Date.now() - new Date(ownershipDate).getTime()) < (45 * 24 * 60 * 60 * 1000)
+        : false
+
+      // Parse emoji tags
+      let emojiTags: string[] = []
+      try {
+        emojiTags = r.account?.emojiTags ? JSON.parse(r.account.emojiTags) : []
+      } catch {
+        emojiTags = []
+      }
+
+      return {
+        ...r.task,
+        accountName: r.account?.name,
+        company: r.account?.company,
+        email: r.account?.email,
+        phone: r.account?.phone,
+        hubspotId: r.account?.hubspotId,
+        hubspotCompanyId: r.account?.hubspotCompanyId,
+        hubspotUrl: r.account?.hubspotUrl,
+        dealValue: r.account?.dealValue,
+        dealStage: r.account?.dealStage,
+        hasDeal: !!(r.account?.dealValue || r.account?.dealStage),
+        touchesCount: r.account?.touchesCount || 0,
+        accountStatus: r.account?.accountStatus || 'prospect',
+        isNewOwnership,
+        ownershipAssignedAt: ownershipDate,
+        emojiTags,
+      }
+    })
 
     // Group by organization if requested
     if (groupBy === 'organization') {
@@ -65,10 +94,14 @@ export async function GET(request: NextRequest) {
         contacts: typeof formattedTasks
         totalDealValue: number
         hasDeal: boolean
+        hasNewOwnership: boolean
         totalTouchesCount: number
         oldestDaysSinceContact: number | null
         newestDaysSinceContact: number | null
         seenDealValues: Set<number>
+        emojiTags: string[]
+        emojiCount: number
+        hubspotCompanyId: string | null
       }>()
 
       for (const task of formattedTasks) {
@@ -80,15 +113,35 @@ export async function GET(request: NextRequest) {
             contacts: [],
             totalDealValue: 0,
             hasDeal: false,
+            hasNewOwnership: false,
             totalTouchesCount: 0,
             oldestDaysSinceContact: null as number | null,
             newestDaysSinceContact: null as number | null,
             seenDealValues: new Set(),
+            emojiTags: [],
+            emojiCount: 0,
+            hubspotCompanyId: null,
           })
         }
 
         const org = orgMap.get(company)!
         org.contacts.push(task)
+
+        // Mark org as new if any contact has new ownership
+        if (task.isNewOwnership) {
+          org.hasNewOwnership = true
+        }
+
+        // Collect emoji tags from contacts (use first contact's tags for the org)
+        if (task.emojiTags && task.emojiTags.length > 0 && org.emojiTags.length === 0) {
+          org.emojiTags = task.emojiTags
+          org.emojiCount = task.emojiTags.length
+        }
+
+        // Collect hubspotCompanyId (use first available)
+        if (task.hubspotCompanyId && !org.hubspotCompanyId) {
+          org.hubspotCompanyId = task.hubspotCompanyId
+        }
 
         // Only count each unique deal value once per organization
         if (task.dealValue && !org.seenDealValues.has(task.dealValue)) {
@@ -117,7 +170,7 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      // Convert to array and sort: deals first, then by deal value, then by contact count
+      // Convert to array and sort: deals first, then by emoji count, then by deal value, then by contact count
       const organizations = Array.from(orgMap.values())
         .sort((a, b) => {
           // Deals always come first
@@ -127,14 +180,26 @@ export async function GET(request: NextRequest) {
           if (b.totalDealValue !== a.totalDealValue) {
             return b.totalDealValue - a.totalDealValue
           }
+          // Then by emoji count (both emojis > one emoji > none)
+          if (b.emojiCount !== a.emojiCount) {
+            return b.emojiCount - a.emojiCount
+          }
           // Then by contact count
           return b.contacts.length - a.contacts.length
         })
+
+      // Get HubSpot portal ID for the user
+      const [hubspotConnection] = await db
+        .select({ portalId: hubspotConnections.portalId })
+        .from(hubspotConnections)
+        .where(eq(hubspotConnections.userId, userId))
+        .limit(1)
 
       return NextResponse.json({
         organizations,
         totalContacts: formattedTasks.length,
         totalOrganizations: organizations.length,
+        hubspotPortalId: hubspotConnection?.portalId || null,
       })
     }
 
@@ -407,6 +472,28 @@ export async function PATCH(request: NextRequest) {
           })
           .where(eq(accounts.id, task.accountId))
       }
+
+      return NextResponse.json({ success: true })
+    }
+
+    if (action === 'snooze') {
+      // Snooze task - delay until a future date without completing
+      const snoozeUntil = updates.snoozeUntil ? new Date(updates.snoozeUntil) : null
+
+      if (!snoozeUntil) {
+        return NextResponse.json(
+          { error: 'Snooze date is required' },
+          { status: 400 }
+        )
+      }
+
+      // Update task due date (task will disappear until that date arrives)
+      await db.update(tasks)
+        .set({
+          dueDate: snoozeUntil,
+          updatedAt: new Date(),
+        })
+        .where(eq(tasks.id, id))
 
       return NextResponse.json({ success: true })
     }

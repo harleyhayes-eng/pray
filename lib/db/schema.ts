@@ -68,6 +68,7 @@ export const accounts = sqliteTable('accounts', {
   // Timing
   lastTouchDate: integer('last_touch_date', { mode: 'timestamp' }),
   nextFollowUp: integer('next_follow_up', { mode: 'timestamp' }),
+  ownershipAssignedAt: integer('ownership_assigned_at', { mode: 'timestamp' }), // When HubSpot ownership was assigned
 
   // Scoring
   sentimentScore: real('sentiment_score'),
@@ -81,6 +82,7 @@ export const accounts = sqliteTable('accounts', {
   // Tags/classification
   industryTags: text('industry_tags'), // JSON array: ["church", "media ministry", etc.]
   accountType: text('account_type'), // e.g., "mega church", "radio ministry"
+  emojiTags: text('emoji_tags'), // JSON array: ["📺", "🎙️"]
 
   // Metadata
   notes: text('notes'),
@@ -122,6 +124,35 @@ export const activities = sqliteTable('activities', {
   // Timing
   activityDate: integer('activity_date', { mode: 'timestamp' }).notNull(),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Transcripts (call/meeting recordings with AI analysis)
+export const transcripts = sqliteTable('transcripts', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+
+  // Content
+  title: text('title').notNull(),
+  transcript: text('transcript').notNull(), // Full transcript text
+
+  // AI Analysis
+  summary: text('summary'), // AI-generated summary
+  sentiment: text('sentiment').$type<SentimentType>(),
+  keyPoints: text('key_points'), // JSON array of key discussion points
+  actionItems: text('action_items'), // JSON array of action items
+  suggestedNextSteps: text('suggested_next_steps'), // JSON array of AI suggestions
+
+  // Metadata
+  duration: integer('duration'), // Duration in seconds
+  meetingDate: integer('meeting_date', { mode: 'timestamp' }),
+  participants: text('participants'), // JSON array of participant names
+
+  // Status
+  isAnalyzed: integer('is_analyzed', { mode: 'boolean' }).default(false),
+
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 })
 
 // Follow-up tasks

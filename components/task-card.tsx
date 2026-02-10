@@ -27,8 +27,10 @@ import {
   XCircle,
   Copy,
   ArrowRight,
+  Clock,
 } from 'lucide-react'
 import { FollowUpModal } from '@/components/follow-up-modal'
+import { SnoozeModal } from '@/components/snooze-modal'
 import type { AccountCategory, ActivitySource } from '@/lib/db/schema'
 
 export interface TaskCardProps {
@@ -53,6 +55,7 @@ export interface TaskCardProps {
   onComplete?: (id: string, followUpDate: Date) => void
   onMove?: (id: string, category: AccountCategory) => void
   onForget?: (accountId: string) => void
+  onSnooze?: (id: string, snoozeUntil: Date) => void
 }
 
 export function TaskCard({
@@ -75,9 +78,11 @@ export function TaskCard({
   onComplete,
   onMove,
   onForget,
+  onSnooze,
 }: TaskCardProps) {
   const [isCompleted, setIsCompleted] = useState(false)
   const [showFollowUpModal, setShowFollowUpModal] = useState(false)
+  const [showSnoozeModal, setShowSnoozeModal] = useState(false)
 
   const handleCompleteClick = () => {
     setShowFollowUpModal(true)
@@ -88,6 +93,10 @@ export function TaskCard({
     setTimeout(() => {
       onComplete?.(id, followUpDate)
     }, 300)
+  }
+
+  const handleConfirmSnooze = (snoozeUntil: Date) => {
+    onSnooze?.(id, snoozeUntil)
   }
 
   const categoryConfig = {
@@ -272,6 +281,11 @@ export function TaskCard({
 
               <DropdownMenuSeparator />
 
+              <DropdownMenuItem onClick={() => setShowSnoozeModal(true)}>
+                <Clock className="h-4 w-4 mr-2 text-amber-500" />
+                Snooze...
+              </DropdownMenuItem>
+
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger>
                   <ArrowRight className="h-4 w-4 mr-2" />
@@ -319,6 +333,14 @@ export function TaskCard({
         onOpenChange={setShowFollowUpModal}
         accountName={accountName}
         onConfirm={handleConfirmFollowUp}
+      />
+
+      {/* Snooze Modal */}
+      <SnoozeModal
+        open={showSnoozeModal}
+        onOpenChange={setShowSnoozeModal}
+        accountName={accountName}
+        onConfirm={handleConfirmSnooze}
       />
     </Card>
   )

@@ -32,18 +32,24 @@ interface Organization {
     dealStage?: string
     hasDeal?: boolean
     touchesCount?: number
+    isNewOwnership?: boolean
+    emojiTags?: string[]
   }[]
   totalDealValue: number
   hasDeal?: boolean
+  hasNewOwnership?: boolean
+  emojiTags?: string[]
   totalTouchesCount?: number
   oldestDaysSinceContact: number
   newestDaysSinceContact: number
+  hubspotCompanyId?: string | null
 }
 
 interface FreshSectionProps {
   organizations: Organization[]
   totalContacts: number
   customTasks?: CustomTask[]
+  hubspotPortalId?: string | null
   onComplete?: (id: string, followUpDate: Date) => void
   onMove?: (id: string, category: AccountCategory) => void
   onMoveAll?: (ids: string[], category: AccountCategory, fromCategory: AccountCategory, orgName: string) => void
@@ -51,6 +57,7 @@ interface FreshSectionProps {
   onForgetAll?: (accountIds: string[], orgName: string) => void
   onCompleteAll?: (ids: string[], orgName: string, followUpDate: Date) => void
   onUpdateStatus?: (id: string, status: AccountStatus) => void
+  onUpdateEmojiTags?: (accountId: string, emojiTags: string[]) => void
   onCompleteCustomTask?: (taskId: string) => void
   onDeleteCustomTask?: (taskId: string) => void
 }
@@ -59,6 +66,7 @@ export function FreshSection({
   organizations = [],
   totalContacts = 0,
   customTasks = [],
+  hubspotPortalId,
   onComplete,
   onMove,
   onMoveAll,
@@ -66,6 +74,7 @@ export function FreshSection({
   onForgetAll,
   onCompleteAll,
   onUpdateStatus,
+  onUpdateEmojiTags,
   onCompleteCustomTask,
   onDeleteCustomTask,
 }: FreshSectionProps) {
@@ -121,10 +130,14 @@ export function FreshSection({
               contacts={org.contacts}
               totalDealValue={org.totalDealValue}
               hasDeal={org.hasDeal}
+              hasNewOwnership={org.hasNewOwnership}
+              emojiTags={org.emojiTags}
               totalTouchesCount={org.totalTouchesCount}
               oldestDaysSinceContact={org.oldestDaysSinceContact}
               newestDaysSinceContact={org.newestDaysSinceContact}
               category="fresh"
+              hubspotPortalId={hubspotPortalId || undefined}
+              hubspotCompanyId={org.hubspotCompanyId}
               onComplete={onComplete}
               onMove={onMove}
               onMoveAll={onMoveAll}
@@ -132,6 +145,7 @@ export function FreshSection({
               onForgetAll={onForgetAll}
               onCompleteAll={onCompleteAll}
               onUpdateStatus={onUpdateStatus}
+              onUpdateEmojiTags={onUpdateEmojiTags}
             />
           ))}
         </div>

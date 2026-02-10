@@ -256,6 +256,25 @@ export async function initializeDatabase() {
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch())
       );
+
+      CREATE TABLE IF NOT EXISTS transcripts (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        transcript TEXT NOT NULL,
+        summary TEXT,
+        sentiment TEXT,
+        key_points TEXT,
+        action_items TEXT,
+        suggested_next_steps TEXT,
+        duration INTEGER,
+        meeting_date INTEGER,
+        participants TEXT,
+        is_analyzed INTEGER DEFAULT 0,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      );
     `.split(';').filter(s => s.trim())
 
     for (const statement of statements) {
@@ -275,6 +294,8 @@ export async function initializeDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_tasks_user_id ON tasks(user_id)',
       'CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category)',
       'CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)',
+      'CREATE INDEX IF NOT EXISTS idx_transcripts_account_id ON transcripts(account_id)',
+      'CREATE INDEX IF NOT EXISTS idx_transcripts_user_id ON transcripts(user_id)',
     ]
 
     for (const index of indexes) {
@@ -487,6 +508,25 @@ export async function initializeDatabase() {
       updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     );
 
+    CREATE TABLE IF NOT EXISTS transcripts (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      transcript TEXT NOT NULL,
+      summary TEXT,
+      sentiment TEXT,
+      key_points TEXT,
+      action_items TEXT,
+      suggested_next_steps TEXT,
+      duration INTEGER,
+      meeting_date INTEGER,
+      participants TEXT,
+      is_analyzed INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
     -- Indexes for performance
     CREATE INDEX IF NOT EXISTS idx_accounts_user_id ON accounts(user_id);
     CREATE INDEX IF NOT EXISTS idx_accounts_category ON accounts(category);
@@ -497,6 +537,8 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_tasks_user_id ON tasks(user_id);
     CREATE INDEX IF NOT EXISTS idx_tasks_category ON tasks(category);
     CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+    CREATE INDEX IF NOT EXISTS idx_transcripts_account_id ON transcripts(account_id);
+    CREATE INDEX IF NOT EXISTS idx_transcripts_user_id ON transcripts(user_id);
   `)
 
   sqlite.close()

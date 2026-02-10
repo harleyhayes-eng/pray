@@ -31,10 +31,17 @@ import {
   Users,
   DollarSign,
   ArrowRight,
+  Pencil,
+  Check,
+  X,
+  Clock,
+  Instagram,
 } from 'lucide-react'
+import { Input } from '@/components/ui/input'
 import type { AccountCategory, AccountStatus } from '@/lib/db/schema'
 import { ContactActivityModal } from '@/components/contact-activity-modal'
 import { FollowUpModal } from '@/components/follow-up-modal'
+import { SnoozeModal } from '@/components/snooze-modal'
 
 interface Contact {
   id: string
@@ -66,11 +73,14 @@ export interface OrganizationCardProps {
   contacts: Contact[]
   totalDealValue: number
   hasDeal?: boolean
+  hasNewOwnership?: boolean
+  emojiTags?: string[]
   totalTouchesCount?: number
   oldestDaysSinceContact: number
   newestDaysSinceContact: number
   category: AccountCategory
   hubspotPortalId?: string
+  hubspotCompanyId?: string | null
   onComplete?: (id: string, followUpDate: Date) => void
   onMove?: (id: string, category: AccountCategory) => void
   onMoveAll?: (ids: string[], category: AccountCategory, fromCategory: AccountCategory, orgName: string) => void
@@ -78,6 +88,9 @@ export interface OrganizationCardProps {
   onForgetAll?: (accountIds: string[], orgName: string) => void
   onCompleteAll?: (ids: string[], orgName: string, followUpDate: Date) => void
   onUpdateStatus?: (id: string, status: AccountStatus) => void
+  onUpdateEmojiTags?: (accountId: string, emojiTags: string[]) => void
+  onUpdateCompany?: (accountId: string, newCompany: string) => void
+  onSnooze?: (id: string, snoozeUntil: Date) => void
 }
 
 export function OrganizationCard({
@@ -85,11 +98,14 @@ export function OrganizationCard({
   contacts,
   totalDealValue,
   hasDeal,
+  hasNewOwnership,
+  emojiTags: initialEmojiTags = [],
   totalTouchesCount,
   oldestDaysSinceContact,
   newestDaysSinceContact,
   category,
   hubspotPortalId,
+  hubspotCompanyId,
   onComplete,
   onMove,
   onMoveAll,
@@ -97,21 +113,76 @@ export function OrganizationCard({
   onForgetAll,
   onCompleteAll,
   onUpdateStatus,
+  onUpdateEmojiTags,
+  onUpdateCompany,
+  onSnooze,
 }: OrganizationCardProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [completedContacts, setCompletedContacts] = useState<Set<string>>(new Set())
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
 
+  // Company name editing state
+  const [isEditingCompany, setIsEditingCompany] = useState(false)
+  const [editedCompany, setEditedCompany] = useState(company)
+  const [displayCompany, setDisplayCompany] = useState(company)
+
   // Follow-up modal state
   const [showFollowUpModal, setShowFollowUpModal] = useState(false)
   const [pendingCompleteId, setPendingCompleteId] = useState<string | null>(null)
   const [isCompleteAll, setIsCompleteAll] = useState(false)
 
+  // Snooze modal state
+  const [showSnoozeModal, setShowSnoozeModal] = useState(false)
+  const [pendingSnoozeId, setPendingSnoozeId] = useState<string | null>(null)
+
   // Get org status from first contact (they should all be the same for an org)
   const [orgStatus, setOrgStatus] = useState<AccountStatus>(
     contacts[0]?.accountStatus || 'prospect'
   )
+
+  // Emoji tags state
+  const [emojiTags, setEmojiTags] = useState<string[]>(initialEmojiTags)
+  const availableEmojis = [
+    { emoji: '📅', label: "Demo'd" },
+    { emoji: '📺', label: 'TV' },
+    { emoji: '🎙️', label: 'Radio' },
+    { emoji: '🤝', label: 'Pushpay' },
+    { emoji: 'instagram', label: 'IG Responded', isIcon: true },
+  ]
+
+  // Render tag (emoji or icon)
+  const renderTag = (tag: string, size: 'sm' | 'lg' = 'lg') => {
+    if (tag === 'instagram') {
+      return <Instagram className={size === 'lg' ? 'h-5 w-5 text-pink-500' : 'h-4 w-4 text-pink-500'} />
+    }
+    return <span className={size === 'lg' ? 'text-lg' : 'text-base'}>{tag}</span>
+  }
+
+  const toggleEmoji = async (emoji: string) => {
+    const newTags = emojiTags.includes(emoji)
+      ? emojiTags.filter(t => t !== emoji)
+      : [...emojiTags, emoji]
+
+    setEmojiTags(newTags)
+
+    // Update via API using first contact's accountId
+    const accountId = contacts[0]?.accountId
+    if (accountId) {
+      try {
+        await fetch(`/api/accounts/${accountId}/emoji-tags`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ emojiTags: newTags }),
+        })
+        onUpdateEmojiTags?.(accountId, newTags)
+      } catch (error) {
+        console.error('Failed to update emoji tags:', error)
+        // Revert on error
+        setEmojiTags(emojiTags)
+      }
+    }
+  }
 
   const handleContactClick = (contact: Contact) => {
     setSelectedContact(contact)
@@ -164,6 +235,49 @@ export function OrganizationCard({
   const handleForgetAll = () => {
     const accountIds = contacts.map(c => c.accountId)
     onForgetAll?.(accountIds, company)
+  }
+
+  const handleSnoozeClick = (id: string) => {
+    setPendingSnoozeId(id)
+    setShowSnoozeModal(true)
+  }
+
+  const handleConfirmSnooze = (snoozeUntil: Date) => {
+    if (pendingSnoozeId) {
+      onSnooze?.(pendingSnoozeId, snoozeUntil)
+    }
+    setShowSnoozeModal(false)
+    setPendingSnoozeId(null)
+  }
+
+  const handleSaveCompanyName = async () => {
+    if (editedCompany.trim() === '' || editedCompany === displayCompany) {
+      setIsEditingCompany(false)
+      setEditedCompany(displayCompany)
+      return
+    }
+
+    // Update all contacts in this org
+    for (const contact of contacts) {
+      try {
+        await fetch(`/api/accounts/${contact.accountId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ company: editedCompany.trim() }),
+        })
+      } catch (error) {
+        console.error('Failed to update company name:', error)
+      }
+    }
+
+    setDisplayCompany(editedCompany.trim())
+    setIsEditingCompany(false)
+    onUpdateCompany?.(contacts[0]?.accountId, editedCompany.trim())
+  }
+
+  const handleCancelEditCompany = () => {
+    setIsEditingCompany(false)
+    setEditedCompany(displayCompany)
   }
 
   const categoryConfig = {
@@ -233,15 +347,123 @@ export function OrganizationCard({
           {/* Organization info */}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-3">
+              {/* Emoji tags display and dropdown */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild onClick={e => e.stopPropagation()}>
+                  <button className="flex items-center gap-1 px-2 py-1 rounded hover:bg-muted/50 transition-colors min-w-[60px]">
+                    {emojiTags.length > 0 ? (
+                      <span className="flex items-center gap-1">
+                        {emojiTags.map((tag, i) => (
+                          <span key={i}>{renderTag(tag)}</span>
+                        ))}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground text-sm">+ Tag</span>
+                    )}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-48">
+                  {availableEmojis.map(({ emoji, label }) => (
+                    <DropdownMenuItem
+                      key={emoji}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleEmoji(emoji)
+                      }}
+                      className="flex items-center justify-between"
+                    >
+                      <span className="flex items-center gap-2">
+                        {renderTag(emoji, 'sm')}
+                        {label}
+                      </span>
+                      {emojiTags.includes(emoji) && (
+                        <span className="text-green-600">✓</span>
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                  {emojiTags.length > 0 && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setEmojiTags([])
+                          const accountId = contacts[0]?.accountId
+                          if (accountId) {
+                            fetch(`/api/accounts/${accountId}/emoji-tags`, {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ emojiTags: [] }),
+                            })
+                            onUpdateEmojiTags?.(accountId, [])
+                          }
+                        }}
+                        className="text-destructive"
+                      >
+                        Clear all
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {hasNewOwnership && (
+                <Badge className="bg-emerald-500 text-white hover:bg-emerald-600 shrink-0 animate-pulse">
+                  NEW
+                </Badge>
+              )}
               {hasDeal && (
                 <Badge className="bg-amber-500 text-white hover:bg-amber-600 shrink-0">
                   <DollarSign className="h-3 w-3 mr-1" />
                   Existing Deal
                 </Badge>
               )}
-              <h3 className="font-semibold text-foreground truncate text-lg">
-                {company}
-              </h3>
+              {isEditingCompany ? (
+                <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                  <Input
+                    value={editedCompany}
+                    onChange={(e) => setEditedCompany(e.target.value)}
+                    className="h-7 text-lg font-semibold w-64"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleSaveCompanyName()
+                      if (e.key === 'Escape') handleCancelEditCompany()
+                    }}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-green-600 hover:text-green-700"
+                    onClick={handleSaveCompanyName}
+                  >
+                    <Check className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-red-600 hover:text-red-700"
+                    onClick={handleCancelEditCompany}
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1 group">
+                  <h3 className="font-semibold text-foreground truncate text-lg">
+                    {displayCompany}
+                  </h3>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setIsEditingCompany(true)
+                    }}
+                  >
+                    <Pencil className="h-3 w-3 text-muted-foreground" />
+                  </Button>
+                </div>
+              )}
               {/* Organization Status Badge with dropdown */}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild onClick={e => e.stopPropagation()}>
@@ -309,12 +531,36 @@ export function OrganizationCard({
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem>
-                  <ExternalLink className="h-4 w-4 mr-2" />
-                  View in CRM
-                </DropdownMenuItem>
-
-                <DropdownMenuSeparator />
+                {/* Company-level HubSpot link (preferred) or fallback to first contact */}
+                {(hubspotCompanyId && hubspotPortalId) ? (
+                  <>
+                    <DropdownMenuItem asChild>
+                      <a
+                        href={`https://app.hubspot.com/contacts/${hubspotPortalId}/record/0-2/${hubspotCompanyId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink className="h-4 w-4 mr-2" />
+                        View Company in HubSpot
+                      </a>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                ) : contacts[0]?.hubspotUrl && (
+                  <>
+                    <DropdownMenuItem asChild>
+                      <a
+                        href={contacts[0].hubspotUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink className="h-4 w-4 mr-2" />
+                        View in HubSpot
+                      </a>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
 
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
@@ -371,6 +617,7 @@ export function OrganizationCard({
                 onComplete={handleCompleteContactClick}
                 onMove={onMove}
                 onForget={onForget}
+                onSnooze={handleSnoozeClick}
                 onClick={() => handleContactClick(contact)}
               />
             ))}
@@ -383,6 +630,7 @@ export function OrganizationCard({
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         contact={selectedContact ? {
+          id: selectedContact.accountId,  // Internal account ID for transcripts
           accountName: selectedContact.accountName,
           email: selectedContact.email,
           phone: selectedContact.phone,
@@ -408,6 +656,19 @@ export function OrganizationCard({
         accountName={isCompleteAll ? `all ${contacts.length} contacts at ${company}` : (pendingCompleteId ? contacts.find(c => c.id === pendingCompleteId)?.accountName || company : company)}
         onConfirm={handleConfirmFollowUp}
       />
+
+      {/* Snooze Modal */}
+      <SnoozeModal
+        open={showSnoozeModal}
+        onOpenChange={(open) => {
+          setShowSnoozeModal(open)
+          if (!open) {
+            setPendingSnoozeId(null)
+          }
+        }}
+        accountName={pendingSnoozeId ? contacts.find(c => c.id === pendingSnoozeId)?.accountName || company : company}
+        onConfirm={handleConfirmSnooze}
+      />
     </Card>
   )
 }
@@ -419,6 +680,7 @@ interface ContactRowProps {
   onComplete?: (id: string) => void
   onMove?: (id: string, category: AccountCategory) => void
   onForget?: (accountId: string) => void
+  onSnooze?: (id: string) => void
   onClick?: () => void
 }
 
@@ -429,6 +691,7 @@ function ContactRow({
   onComplete,
   onMove,
   onForget,
+  onSnooze,
   onClick,
 }: ContactRowProps) {
   return (
@@ -526,6 +789,13 @@ function ContactRow({
                 )}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
+
+            <DropdownMenuSeparator />
+
+            <DropdownMenuItem onClick={() => onSnooze?.(contact.id)}>
+              <Clock className="h-4 w-4 mr-2 text-amber-500" />
+              Snooze...
+            </DropdownMenuItem>
 
             <DropdownMenuSeparator />
 

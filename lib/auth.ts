@@ -145,6 +145,7 @@ export const authOptions: NextAuthOptions = {
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
+      allowDangerousEmailAccountLinking: true,
       authorization: {
         params: {
           scope: [
@@ -152,7 +153,6 @@ export const authOptions: NextAuthOptions = {
             'email',
             'profile',
             'https://www.googleapis.com/auth/gmail.readonly',
-            'https://www.googleapis.com/auth/gmail.metadata',
           ].join(' '),
           access_type: 'offline',
           prompt: 'consent',
@@ -192,16 +192,83 @@ export const authOptions: NextAuthOptions = {
     },
   ],
   callbacks: {
-    async signIn({ user, account }) {
-      // The adapter handles creating/updating users and linking accounts
-      // This callback just needs to return true to allow sign-in
-      console.log('signIn callback:', account?.provider, 'user:', user?.email)
+    async signIn({ user, account, profile }) {
+      // Ensure user exists in database (needed for data persistence)
+      if (user?.email && account?.provider === 'google') {
+        try {
+          // Check if user exists
+          const [existingUser] = await db.select().from(users).where(eq(users.email, user.email))
+
+          if (!existingUser) {
+            // Create new user
+            const newUserId = generateId()
+            await db.insert(users).values({
+              id: newUserId,
+              email: user.email,
+              name: user.name || user.email.split('@')[0],
+              image: user.image || null,
+              emailVerified: null,
+            })
+            console.log('Created new user:', newUserId, user.email)
+            user.id = newUserId
+          } else {
+            user.id = existingUser.id
+          }
+
+          // Check if auth account link exists
+          const [existingAccount] = await db.select()
+            .from(authAccountsTable)
+            .where(and(
+              eq(authAccountsTable.provider, account.provider),
+              eq(authAccountsTable.providerAccountId, account.providerAccountId)
+            ))
+
+          if (!existingAccount) {
+            // Link the OAuth account
+            await db.insert(authAccountsTable).values({
+              id: generateId(),
+              userId: user.id,
+              type: account.type || 'oauth',
+              provider: account.provider,
+              providerAccountId: account.providerAccountId,
+              refreshToken: account.refresh_token || null,
+              accessToken: account.access_token || null,
+              expiresAt: account.expires_at || null,
+              tokenType: account.token_type || null,
+              scope: account.scope || null,
+              idToken: account.id_token || null,
+              sessionState: account.session_state || null,
+            })
+            console.log('Linked OAuth account for user:', user.id)
+          } else {
+            // Update existing account with new tokens
+            await db.update(authAccountsTable)
+              .set({
+                accessToken: account.access_token || null,
+                refreshToken: account.refresh_token || null,
+                expiresAt: account.expires_at || null,
+              })
+              .where(eq(authAccountsTable.id, existingAccount.id))
+            console.log('Updated OAuth tokens for user:', user.id)
+          }
+        } catch (error) {
+          console.error('Error in signIn callback:', error)
+        }
+      }
+      console.log('signIn callback:', account?.provider, 'user:', user?.email, 'id:', user?.id)
       return true
     },
     async jwt({ token, user, account }) {
-      // On initial sign-in, add user ID and OAuth tokens to JWT
-      if (user) {
-        token.userId = user.id
+      // On initial sign-in, look up the correct user ID from database
+      if (user?.email) {
+        const [dbUser] = await db.select().from(users).where(eq(users.email, user.email))
+        if (dbUser) {
+          token.userId = dbUser.id
+          console.log('JWT callback: using database userId:', dbUser.id)
+        } else {
+          token.userId = user.id
+          console.log('JWT callback: using provided userId:', user.id)
+        }
       }
       if (account) {
         token.accessToken = account.access_token
