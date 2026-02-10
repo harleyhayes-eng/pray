@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
 
     // Only apply due date filter for pending tasks
     if (status === 'pending') {
-      whereConditions.push(or(isNull(tasks.dueDate), lte(tasks.dueDate, today)))
+      whereConditions.push(or(isNull(tasks.dueDate), lte(tasks.dueDate, today))!)
     }
 
     const result = await db

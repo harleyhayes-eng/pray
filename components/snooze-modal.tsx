@@ -81,7 +81,7 @@ export function SnoozeModal({
             Snooze Task
           </DialogTitle>
           <DialogDescription>
-            Delay {accountName} until a later date. The task will reappear when it's time.
+            Delay {accountName} until a later date. The task will reappear when it&apos;s time.
           </DialogDescription>
         </DialogHeader>
 
