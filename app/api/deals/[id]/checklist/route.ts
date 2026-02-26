@@ -153,6 +153,12 @@ export async function PATCH(
         await db.update(deals)
           .set({ pilotStartDate: launchDate, updatedAt: new Date() })
           .where(eq(deals.id, params.id))
+      } else if (notes !== undefined && completedItem.isCompleted) {
+        // User updated the date after already checking the box — sync pilotStartDate
+        const launchDate = notes ? new Date(notes) : new Date()
+        await db.update(deals)
+          .set({ pilotStartDate: launchDate, updatedAt: new Date() })
+          .where(eq(deals.id, params.id))
       } else if (isCompleted === false) {
         await db.update(deals)
           .set({ pilotStartDate: null, updatedAt: new Date() })
