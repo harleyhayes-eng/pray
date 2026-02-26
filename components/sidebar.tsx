@@ -15,8 +15,13 @@ import {
   LayoutDashboard,
   Archive,
   UserPlus,
+  DollarSign,
+  Kanban,
+  Trophy,
+  Rocket,
 } from 'lucide-react'
 import { AddHubSpotContactModal } from '@/components/add-hubspot-contact-modal'
+import { ModeToggle } from '@/components/mode-toggle'
 
 interface Counts {
   fire: number
@@ -28,6 +33,8 @@ export function Sidebar() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const currentSection = searchParams.get('section')
+  const currentMode = searchParams.get('mode')
+  const isDeals = currentMode === 'deals'
   const [counts, setCounts] = useState<Counts>({ fire: 0, fresh: 0, forgotten: 0 })
   const [lastSync, setLastSync] = useState<string>('Never')
   const [isSyncing, setIsSyncing] = useState(false)
@@ -78,7 +85,7 @@ export function Sidebar() {
     }
   }
 
-  const navItems = [
+  const followUpNavItems = [
     {
       href: '/',
       label: 'Dashboard',
@@ -137,6 +144,38 @@ export function Sidebar() {
     },
   ]
 
+  const dealNavItems = [
+    {
+      href: '/?mode=deals&section=pipeline',
+      label: 'Pipeline Tracker',
+      icon: <Kanban className="h-5 w-5" />,
+      color: 'text-deal-primary',
+      section: 'pipeline',
+    },
+    {
+      href: '/?mode=deals&section=closed',
+      label: 'Closed Deals',
+      icon: <Trophy className="h-5 w-5" />,
+      color: 'text-green-400',
+      section: 'closed',
+    },
+    {
+      href: '/?mode=deals&section=superfunnel',
+      label: 'Super Funnel Triage',
+      icon: <Rocket className="h-5 w-5" />,
+      color: 'text-orange-400',
+      section: 'superfunnel',
+    },
+    {
+      href: '/settings',
+      label: 'Settings',
+      icon: <Settings className="h-5 w-5" />,
+      section: null,
+    },
+  ]
+
+  const navItems = isDeals ? dealNavItems : followUpNavItems
+
   return (
     <aside className="w-64 bg-gradient-to-b from-fairy-700 via-fairy-800 to-fairy-900 text-white flex flex-col">
       {/* Logo */}
@@ -153,12 +192,21 @@ export function Sidebar() {
         </Link>
       </div>
 
+      {/* Mode Toggle */}
+      <div className="px-4 pt-4 pb-2">
+        <ModeToggle />
+      </div>
+
       {/* Navigation */}
       <nav className="flex-1 p-4 space-y-1">
         {navItems.map((item) => {
-          const isActive = item.section
-            ? currentSection === item.section
-            : pathname === item.href && !currentSection
+          const isActive = isDeals
+            ? item.section
+              ? currentSection === item.section
+              : pathname === item.href && !currentSection
+            : item.section
+              ? currentSection === item.section
+              : pathname === item.href && !currentSection
 
           return (
             <Link
@@ -175,7 +223,7 @@ export function Sidebar() {
                 {item.icon}
               </span>
               <span className="flex-1">{item.label}</span>
-              {item.count !== undefined && item.count > 0 && (
+              {'count' in item && typeof (item as any).count === 'number' && (item as any).count > 0 && (
                 <span className={cn(
                   'px-2 py-0.5 text-xs font-medium rounded-full',
                   item.color === 'text-fire-primary' && 'bg-fire-primary/20 text-fire-primary',
@@ -184,7 +232,7 @@ export function Sidebar() {
                   item.color === 'text-flip-primary' && 'bg-flip-primary/20 text-flip-primary',
                   !item.color && 'bg-fairy-600 text-fairy-200'
                 )}>
-                  {item.count > 999 ? `${Math.floor(item.count / 1000)}k` : item.count}
+                  {(item as any).count > 999 ? `${Math.floor((item as any).count / 1000)}k` : (item as any).count}
                 </span>
               )}
             </Link>
@@ -193,15 +241,17 @@ export function Sidebar() {
       </nav>
 
       {/* Add Account Button */}
-      <div className="px-4 pb-2">
-        <button
-          onClick={() => setShowAddContact(true)}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors"
-        >
-          <UserPlus className="h-4 w-4" />
-          <span className="text-sm">Add Account</span>
-        </button>
-      </div>
+      {!isDeals && (
+        <div className="px-4 pb-2">
+          <button
+            onClick={() => setShowAddContact(true)}
+            className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors"
+          >
+            <UserPlus className="h-4 w-4" />
+            <span className="text-sm">Add Account</span>
+          </button>
+        </div>
+      )}
 
       {/* Sync Status */}
       <div className="p-4 border-t border-fairy-600">

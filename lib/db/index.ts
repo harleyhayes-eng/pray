@@ -275,6 +275,44 @@ export async function initializeDatabase() {
         created_at INTEGER NOT NULL DEFAULT (unixepoch()),
         updated_at INTEGER NOT NULL DEFAULT (unixepoch())
       );
+
+      CREATE TABLE IF NOT EXISTS deals (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        account_id TEXT,
+        hubspot_deal_id TEXT,
+        hubspot_url TEXT,
+        deal_name TEXT NOT NULL,
+        contact_name TEXT,
+        company_name TEXT,
+        deal_value REAL,
+        stage TEXT NOT NULL DEFAULT 'discovery_call_completed',
+        stage_override TEXT,
+        stage_entered_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        pipeline_id TEXT,
+        close_date INTEGER,
+        is_won INTEGER DEFAULT 0,
+        super_funnel_started INTEGER DEFAULT 0,
+        pilot_start_date INTEGER,
+        partnership_types TEXT,
+        milestones_sent TEXT DEFAULT '[]',
+        notes TEXT,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+      );
+
+      CREATE TABLE IF NOT EXISTS deal_checklist_items (
+        id TEXT PRIMARY KEY,
+        deal_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        item_key TEXT NOT NULL,
+        label TEXT NOT NULL,
+        sort_order INTEGER NOT NULL,
+        is_completed INTEGER NOT NULL DEFAULT 0,
+        completed_at INTEGER,
+        notes TEXT,
+        created_at INTEGER NOT NULL DEFAULT (unixepoch())
+      );
     `.split(';').filter(s => s.trim())
 
     for (const statement of statements) {
@@ -296,6 +334,10 @@ export async function initializeDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)',
       'CREATE INDEX IF NOT EXISTS idx_transcripts_account_id ON transcripts(account_id)',
       'CREATE INDEX IF NOT EXISTS idx_transcripts_user_id ON transcripts(user_id)',
+      'CREATE INDEX IF NOT EXISTS idx_deals_user_id ON deals(user_id)',
+      'CREATE INDEX IF NOT EXISTS idx_deals_stage ON deals(stage)',
+      'CREATE INDEX IF NOT EXISTS idx_deals_hubspot_deal_id ON deals(hubspot_deal_id)',
+      'CREATE INDEX IF NOT EXISTS idx_deal_checklist_deal_id ON deal_checklist_items(deal_id)',
     ]
 
     for (const index of indexes) {
@@ -527,6 +569,42 @@ export async function initializeDatabase() {
       updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     );
 
+    CREATE TABLE IF NOT EXISTS deals (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+      hubspot_deal_id TEXT,
+      hubspot_url TEXT,
+      deal_name TEXT NOT NULL,
+      contact_name TEXT,
+      company_name TEXT,
+      deal_value REAL,
+      stage TEXT NOT NULL DEFAULT 'discovery_call_completed',
+      stage_override TEXT,
+      stage_entered_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      pipeline_id TEXT,
+      close_date INTEGER,
+      is_won INTEGER DEFAULT 0,
+      super_funnel_started INTEGER DEFAULT 0,
+      pilot_start_date INTEGER,
+      notes TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS deal_checklist_items (
+      id TEXT PRIMARY KEY,
+      deal_id TEXT NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      item_key TEXT NOT NULL,
+      label TEXT NOT NULL,
+      sort_order INTEGER NOT NULL,
+      is_completed INTEGER NOT NULL DEFAULT 0,
+      completed_at INTEGER,
+      notes TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+
     -- Indexes for performance
     CREATE INDEX IF NOT EXISTS idx_accounts_user_id ON accounts(user_id);
     CREATE INDEX IF NOT EXISTS idx_accounts_category ON accounts(category);
@@ -539,6 +617,10 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
     CREATE INDEX IF NOT EXISTS idx_transcripts_account_id ON transcripts(account_id);
     CREATE INDEX IF NOT EXISTS idx_transcripts_user_id ON transcripts(user_id);
+    CREATE INDEX IF NOT EXISTS idx_deals_user_id ON deals(user_id);
+    CREATE INDEX IF NOT EXISTS idx_deals_stage ON deals(stage);
+    CREATE INDEX IF NOT EXISTS idx_deals_hubspot_deal_id ON deals(hubspot_deal_id);
+    CREATE INDEX IF NOT EXISTS idx_deal_checklist_deal_id ON deal_checklist_items(deal_id);
   `)
 
   sqlite.close()

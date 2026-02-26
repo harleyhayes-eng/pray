@@ -43,6 +43,12 @@ const config: Config = {
           primary: '#FFCA28',
           light: '#FFF8E1',
         },
+        // Deal colors (pipeline)
+        deal: {
+          primary: '#3B82F6',
+          secondary: '#2563EB',
+          light: '#EFF6FF',
+        },
         // Fairy theme - purple/magical
         fairy: {
           50: '#F3E8FF',

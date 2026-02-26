@@ -1,5 +1,6 @@
 import { db, accounts, activities, tasks, customTasks, generateId } from '@/lib/db'
-import { hubspotConnections } from '@/lib/db/schema'
+import { hubspotConnections, deals } from '@/lib/db/schema'
+import type { DealStage } from '@/lib/db/schema'
 import { and, eq, isNotNull, notInArray, inArray, sql } from 'drizzle-orm'
 import { getDaysSince } from '@/lib/utils'
 import fs from 'fs'
@@ -456,6 +457,55 @@ async function fetchActivities(accessToken: string, contactId: string): Promise<
   return emailActivities
 }
 
+// Map HubSpot deal stage ID to our DealStage type
+// Stage IDs come from HubSpot pipeline definitions
+const HUBSPOT_STAGE_MAP: Record<string, DealStage> = {
+  // New Business pipeline
+  '1040840050': 'discovery_call_completed',
+  '1040840051': 'demonstration_complete',
+  '1040840072': 'solution_scoping_completed',
+  '1040840052': 'proposal_sent',
+  '1040840053': 'negotiation_objections',
+  '1040840054': 'quote_sent',
+  '1040840055': 'closed_won',
+  '1040840056': 'closed_lost',
+  // Ministry pipeline
+  '6105698': 'discovery_call_completed',
+  '8350900': 'demonstration_complete',
+  '11275784': 'solution_scoping_completed',
+  '6105701': 'negotiation_objections',
+  '6105702': 'quote_sent',
+  '6105703': 'closed_won',
+  '6105704': 'closed_lost',
+  // Ads pipeline
+  '544674': 'discovery_call_completed',
+  '544672': 'demonstration_complete',
+  '1558618': 'proposal_sent',
+  '59159965': 'quote_sent',
+  '544675': 'closed_won',
+  '544676': 'closed_lost',
+  // Retention pipeline
+  '1051605848': 'negotiation_objections',
+  '1051605849': 'closed_won',
+  '1051605850': 'closed_won',
+  '1051605851': 'closed_won',
+  '1051605854': 'closed_lost',
+}
+
+function mapHubSpotStage(hsStage: string | undefined): DealStage {
+  if (!hsStage) return 'discovery_call_completed'
+  if (HUBSPOT_STAGE_MAP[hsStage]) return HUBSPOT_STAGE_MAP[hsStage]
+  const lower = hsStage.toLowerCase()
+  if (lower.includes('closedwon') || lower.includes('closed won')) return 'closed_won'
+  if (lower.includes('closedlost') || lower.includes('closed lost')) return 'closed_lost'
+  if (lower.includes('demo') || lower.includes('pitch')) return 'demonstration_complete'
+  if (lower.includes('scoping') || lower.includes('evaluat')) return 'solution_scoping_completed'
+  if (lower.includes('proposal')) return 'proposal_sent'
+  if (lower.includes('negotiat') || lower.includes('objection')) return 'negotiation_objections'
+  if (lower.includes('quote') || lower.includes('contract') || lower.includes('signature')) return 'quote_sent'
+  return 'discovery_call_completed'
+}
+
 // Determine account category based on activity
 function determineCategory(
   lastActivityDate: Date | null,
@@ -626,10 +676,11 @@ export async function syncHubSpot(userId: string): Promise<number> {
     console.log(`Added ${newAccountsCount} new accounts, skipped ${skippedCount} existing accounts`)
 
     // Also sync deals (owned by or collaborating with Harley Hayes)
-    const deals = await fetchDeals(accessToken, ownerId)
-    for (const deal of deals) {
+    const fetchedDeals = await fetchDeals(accessToken, ownerId)
+    for (const deal of fetchedDeals) {
       const contactIds = deal.associations?.contacts?.results?.map((c) => c.id) || []
 
+      // Stamp deal info onto associated accounts
       for (const contactId of contactIds) {
         const account = await db.select()
           .from(accounts)
@@ -645,6 +696,78 @@ export async function syncHubSpot(userId: string): Promise<number> {
             })
             .where(eq(accounts.hubspotId, contactId))
         }
+      }
+
+      // Upsert into deals table
+      const mappedStage = mapHubSpotStage(deal.properties.dealstage)
+      const dealUrl = `https://app.hubspot.com/contacts/${portalId}/record/0-3/${deal.id}`
+      const dealAmount = deal.properties.amount ? parseFloat(deal.properties.amount) : null
+      const isClosedWon = mappedStage === 'closed_won'
+
+      // Find first associated account for linking
+      let linkedAccountId: string | null = null
+      let contactName: string | null = null
+      let companyName: string | null = null
+      for (const contactId of contactIds) {
+        const [acct] = await db.select()
+          .from(accounts)
+          .where(eq(accounts.hubspotId, contactId))
+        if (acct) {
+          linkedAccountId = acct.id
+          contactName = acct.name
+          companyName = acct.company
+          break
+        }
+      }
+
+      // Check if deal already exists
+      const [existingDeal] = await db.select()
+        .from(deals)
+        .where(and(eq(deals.hubspotDealId, deal.id), eq(deals.userId, userId)))
+
+      if (existingDeal) {
+        // Only update if no stageOverride (respect manual changes)
+        const updates: Record<string, unknown> = {
+          dealName: deal.properties.dealname || existingDeal.dealName,
+          dealValue: dealAmount,
+          hubspotUrl: dealUrl,
+          pipelineId: deal.properties.pipeline || null,
+          updatedAt: new Date(),
+        }
+        if (linkedAccountId) updates.accountId = linkedAccountId
+        if (contactName) updates.contactName = contactName
+        if (companyName) updates.companyName = companyName
+
+        if (!existingDeal.stageOverride) {
+          updates.stage = mappedStage
+          updates.isWon = isClosedWon
+          if (isClosedWon && deal.properties.closedate) {
+            updates.closeDate = new Date(deal.properties.closedate)
+          }
+        }
+
+        await db.update(deals).set(updates)
+          .where(eq(deals.id, existingDeal.id))
+      } else {
+        // Create new deal record
+        await db.insert(deals).values({
+          id: generateId(),
+          userId,
+          accountId: linkedAccountId,
+          hubspotDealId: deal.id,
+          hubspotUrl: dealUrl,
+          dealName: deal.properties.dealname || 'Unnamed Deal',
+          contactName,
+          companyName,
+          dealValue: dealAmount,
+          stage: mappedStage,
+          stageEnteredAt: new Date(),
+          pipelineId: deal.properties.pipeline || null,
+          isWon: isClosedWon,
+          closeDate: isClosedWon && deal.properties.closedate ? new Date(deal.properties.closedate) : null,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
       }
     }
 

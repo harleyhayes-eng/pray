@@ -7,6 +7,7 @@ import { FreshSection } from '@/components/dashboard/fresh-section'
 import { ForgottenSection } from '@/components/dashboard/forgotten-section'
 import { CompletedSection } from '@/components/dashboard/completed-section'
 import { LostFoundFlipSection } from '@/components/dashboard/lost-found-flip-section'
+import { DealDashboard } from '@/components/deals/deal-dashboard'
 import { Button } from '@/components/ui/button'
 import { AddTaskModal } from '@/components/add-task-modal'
 import { AddCompanyModal } from '@/components/add-company-modal'
@@ -76,6 +77,7 @@ interface UndoAction {
 function Dashboard() {
   const searchParams = useSearchParams()
   const section = searchParams.get('section')
+  const mode = searchParams.get('mode')
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [fireOrgs, setFireOrgs] = useState<Organization[]>([])
@@ -813,6 +815,11 @@ function Dashboard() {
           </div>
         )
     }
+  }
+
+  // Deal mode: render separate dashboard
+  if (mode === 'deals') {
+    return <DealDashboard section={section} />
   }
 
   return (

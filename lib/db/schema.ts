@@ -2,6 +2,11 @@ import { sqliteTable, text, integer, real } from 'drizzle-orm/sqlite-core'
 
 // Account categories
 export type AccountCategory = 'fire' | 'fresh' | 'forgotten' | 'found' | 'lost' | 'flip'
+
+// Deal types
+export type DealStage = 'discovery_call_completed' | 'demonstration_complete' | 'solution_scoping_completed' | 'proposal_sent' | 'negotiation_objections' | 'quote_sent' | 'closed_won' | 'closed_lost'
+export type PartnershipType = 'radio' | 'tv' | 'superfunnel'
+export type ChecklistItemKey = 'leader_name_chosen' | 'onboarding_call_set' | 'leader_form_sent' | 'leader_form_filled' | 'billing_set_up' | 'sf_campaign_launched'
 export type AccountStatus = 'prospect' | 'client' | 'churned' | 'disqualified'
 export type TaskStatus = 'pending' | 'completed'
 export type ActivitySource = 'hubspot' | 'email' | 'sms' | 'avoma' | 'slack' | 'linkedin'
@@ -302,4 +307,44 @@ export const userSettings = sqliteTable('user_settings', {
 
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Deals (sales pipeline tracking)
+export const deals = sqliteTable('deals', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  accountId: text('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+  hubspotDealId: text('hubspot_deal_id'),
+  hubspotUrl: text('hubspot_url'),
+  dealName: text('deal_name').notNull(),
+  contactName: text('contact_name'),
+  companyName: text('company_name'),
+  dealValue: real('deal_value'),
+  stage: text('stage').$type<DealStage>().notNull().default('discovery_call_completed'),
+  stageOverride: text('stage_override').$type<DealStage>(),
+  stageEnteredAt: integer('stage_entered_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  pipelineId: text('pipeline_id'),
+  closeDate: integer('close_date', { mode: 'timestamp' }),
+  isWon: integer('is_won', { mode: 'boolean' }).default(false),
+  superFunnelStarted: integer('super_funnel_started', { mode: 'boolean' }).default(false),
+  pilotStartDate: integer('pilot_start_date', { mode: 'timestamp' }),
+  partnershipTypes: text('partnership_types'), // JSON array: ["radio", "tv", "superfunnel"]
+  milestonesSent: text('milestones_sent').default('[]'), // JSON array of sent milestone days: [30, 60, 90]
+  notes: text('notes'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
+})
+
+// Deal checklist items (for Super Funnel onboarding)
+export const dealChecklistItems = sqliteTable('deal_checklist_items', {
+  id: text('id').primaryKey(),
+  dealId: text('deal_id').notNull().references(() => deals.id, { onDelete: 'cascade' }),
+  userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  itemKey: text('item_key').$type<ChecklistItemKey>().notNull(),
+  label: text('label').notNull(),
+  sortOrder: integer('sort_order').notNull(),
+  isCompleted: integer('is_completed', { mode: 'boolean' }).notNull().default(false),
+  completedAt: integer('completed_at', { mode: 'timestamp' }),
+  notes: text('notes'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().$defaultFn(() => new Date()),
 })
